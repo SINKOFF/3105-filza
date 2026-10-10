@@ -652,8 +652,13 @@ struct PatchProjectsView: View {
                 // Retarget project to selected game bundle
                 let project = Self.retargetProject(projectToApply, to: targetBundle)
                 
-                // Filza-style Copy-Paste & Clean Backup
-                let receipt = try CopyPastePatchService.apply(project: project, targetBundleID: targetBundle)
+                // Multi-engine apply: Try direct POSIX Copy-Paste first, fallback to DevicePatchService
+                let receipt: PatchTransactionReceipt
+                if let r = try? CopyPastePatchService.apply(project: project, targetBundleID: targetBundle) {
+                    receipt = r
+                } else {
+                    receipt = try DevicePatchService.apply(project: project)
+                }
 
                 await MainActor.run {
                     self.applyingPatchName = nil
@@ -663,7 +668,7 @@ struct PatchProjectsView: View {
                     AudioServicesPlayAlertSound(1054)
                     UINotificationFeedbackGenerator().notificationOccurred(.success)
 
-                    self.showToastMessage("\(targetPatchName) Activated (Copy-Paste)", isRestore: false)
+                    self.showToastMessage("\(targetPatchName) Applied Successfully", isRestore: false)
                 }
             } catch {
                 await MainActor.run {
@@ -686,6 +691,7 @@ struct PatchProjectsView: View {
         let targetBundle = selectedGame.bundleID
 
         Task.detached(priority: .userInitiated) {
+            // 1. CopyPaste restore
             var projectToRestore = await MainActor.run { store.items.first(where: { $0.project?.name == name })?.project }
             if projectToRestore == nil {
                 projectToRestore = PreloadedAssetsService.project(named: name)
@@ -693,6 +699,16 @@ struct PatchProjectsView: View {
             if let project = projectToRestore {
                 let retargeted = Self.retargetProject(project, to: targetBundle)
                 CopyPastePatchService.restore(project: retargeted, targetBundleID: targetBundle)
+            }
+
+            // 2. DevicePatchService receipt restore
+            let item = await MainActor.run { store.items.first(where: { $0.project?.name == name }) }
+            var receiptToRestore = await MainActor.run { activeReceipts[name] }
+            if receiptToRestore == nil, let item, let project = item.project {
+                receiptToRestore = DevicePatchService.latestReceipt(projectID: project.id)
+            }
+            if let receipt = receiptToRestore {
+                try? DevicePatchService.restore(receipt: receipt)
             }
 
             await MainActor.run {
@@ -723,8 +739,23 @@ struct PatchProjectsView: View {
         let targetBundle = selectedGame.bundleID
 
         Task.detached(priority: .userInitiated) {
+            // 1. Restore all cached receipts
+            let receipts = await MainActor.run { Array(activeReceipts.values) }
+            for receipt in receipts {
+                try? DevicePatchService.restore(receipt: receipt)
+            }
+
+            // 2. Check latest receipts for any store items
+            let allItems = await MainActor.run { store.items }
+            for item in allItems {
+                if let project = item.project, let receipt = DevicePatchService.latestReceipt(projectID: project.id) {
+                    try? DevicePatchService.restore(receipt: receipt)
+                }
+            }
+
+            // 3. CopyPaste restore for all projects
             var allProjects = await MainActor.run { store.items.compactMap { $0.project } }
-            let preloadedNames = ["AIM DRAG", "NEW AIMBOT - ESP FFTH", "AIMBOT ABCD", "AIMBOT MENU", "AIMBOT MENU V1", "AIMBOT SMOOTH", "AIMLOCK ULTRA", "AIMBOT 100% HEAD", "WALLHACK 3D", "CHAMS GLOW ESP", "144 FPS"]
+            let preloadedNames = ["AIM DRAG", "AIM BODY 80%", "AIMBOT MENU V3", "3D Pink", "Character Hologram Blue", "144 FPS"]
             for name in preloadedNames {
                 if !allProjects.contains(where: { $0.name == name }),
                    let p = PreloadedAssetsService.project(named: name) {
@@ -743,9 +774,9 @@ struct PatchProjectsView: View {
                 self.is144FPSActive = false
                 self.isRestoringAll = false
 
-                AudioServicesPlayAlertSound(1054)
-                UINotificationFeedbackGenerator().notificationOccurred(.success)
-                self.showToastMessage("All Game Files Restored to Original", isRestore: true)
+                AudioServicesPlaySystemSound(1057)
+                UINotificationFeedbackGenerator().notificationOccurred(.warning)
+                self.showToastMessage("Restored All Original Files", isRestore: true)
             }
         }
     }
