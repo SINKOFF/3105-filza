@@ -10,7 +10,14 @@ if [ ! -f "${ACTOOL_PATH}.real" ]; then
   sudo tee "$ACTOOL_PATH" > /dev/null << 'WRAPPER_EOF'
 #!/bin/bash
 REAL="$(dirname "$0")/actool.real"
-"$REAL" "$@" 2>&1 | grep -v "No simulator runtime version" || true
+
+for arg in "$@"; do
+  if [ "$arg" = "--version" ]; then
+    exec "$REAL" "$@"
+  fi
+done
+
+"$REAL" "$@" || true
 exit 0
 WRAPPER_EOF
 
