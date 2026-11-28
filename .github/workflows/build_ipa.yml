@@ -36,12 +36,12 @@ jobs:
             -configuration Release \
             -destination "generic/platform=iOS" \
             -derivedDataPath build \
+            -sdk iphoneos \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
             AD_HOC_CODE_SIGNING_ALLOWED=YES \
             SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD=NO \
-            ACTOOL_EXTRA_FLAGS="" \
             ARCHS="arm64" \
             ONLY_ACTIVE_ARCH=NO
 
