@@ -31,9 +31,27 @@ if "--version" in sys.argv:
     sys.exit(0)
 
 real_tool = os.path.join(os.path.dirname(os.path.realpath(__file__)), "actool.real")
-proc = subprocess.run([real_tool] + sys.argv[1:], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+proc = subprocess.run(["actool"] + sys.argv[1:], executable=real_tool, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 stdout = proc.stdout.decode("utf-8", errors="replace")
 stderr = proc.stderr.decode("utf-8", errors="replace")
+
+# Ensure dependency file exists if specified
+for i, arg in enumerate(sys.argv):
+    if arg == "--export-dependency-info" and i + 1 < len(sys.argv):
+        dep_path = sys.argv[i + 1]
+        if not os.path.exists(dep_path):
+            os.makedirs(os.path.dirname(dep_path), exist_ok=True)
+            with open(dep_path, "w") as f:
+                f.write("")
+
+# Ensure partial info plist exists if specified
+for i, arg in enumerate(sys.argv):
+    if arg == "--output-partial-info-plist" and i + 1 < len(sys.argv):
+        plist_path = sys.argv[i + 1]
+        if not os.path.exists(plist_path):
+            os.makedirs(os.path.dirname(plist_path), exist_ok=True)
+            with open(plist_path, "w") as f:
+                f.write('<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0">\n<dict/>\n</plist>\n')
 
 sys.stdout.write(stdout)
 sys.stderr.write(stderr)
