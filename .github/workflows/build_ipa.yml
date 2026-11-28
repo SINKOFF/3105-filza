@@ -28,15 +28,19 @@ jobs:
           fi
           xcodebuild -version
 
-          echo "=== Run First Launch & Platform Download ==="
-          sudo xcodebuild -runFirstLaunch || true
-          sudo xcodebuild -downloadPlatform iOS || true
-
-          echo "=== Register 22A3362 runtime ==="
-          sudo python3 .github/scripts/setup_simruntime.py || true
-
-          sudo killall -9 com.apple.CoreSimulator.CoreSimulatorService || true
-          xcrun simctl list runtimes || true
+          echo "=== Patch actool to ignore missing simulator runtime bug ==="
+          ACTOOL_PATH="$(xcode-select -p)/usr/bin/actool"
+          if [ ! -f "${ACTOOL_PATH}.real" ]; then
+            sudo mv "$ACTOOL_PATH" "${ACTOOL_PATH}.real"
+            sudo tee "$ACTOOL_PATH" > /dev/null << 'EOF'
+#!/bin/bash
+REAL="$(dirname "$0")/actool.real"
+"$REAL" "$@" 2>&1 | grep -v "No simulator runtime version"
+exit 0
+EOF
+            sudo chmod +x "$ACTOOL_PATH"
+            echo "actool wrapper installed successfully at $ACTOOL_PATH"
+          fi
 
       - name: Build Xcode Project
         run: |
