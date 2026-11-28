@@ -12,20 +12,28 @@ sudo tee "$ACTOOL_PATH" > /dev/null << 'PYTHON_WRAPPER_EOF'
 #!/usr/bin/env python3
 import sys, os, subprocess
 
-real_tool = os.path.join(os.path.dirname(os.path.realpath(__file__)), "actool.real")
+if "--version" in sys.argv:
+    version_xml = """<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>com.apple.actool.version</key>
+    <dict>
+        <key>bundle-version</key>
+        <string>24112</string>
+        <key>short-bundle-version</key>
+        <string>16.0</string>
+    </dict>
+</dict>
+</plist>
+"""
+    sys.stdout.write(version_xml)
+    sys.exit(0)
 
+real_tool = os.path.join(os.path.dirname(os.path.realpath(__file__)), "actool.real")
 proc = subprocess.run([real_tool] + sys.argv[1:], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 stdout = proc.stdout.decode("utf-8", errors="replace")
 stderr = proc.stderr.decode("utf-8", errors="replace")
-
-if "--version" in sys.argv:
-    start = stdout.find("<?xml")
-    end = stdout.find("</plist>")
-    if start != -1 and end != -1:
-        sys.stdout.write(stdout[start : end + len("</plist>")])
-        sys.exit(0)
-    sys.stdout.write(stdout)
-    sys.exit(proc.returncode)
 
 sys.stdout.write(stdout)
 sys.stderr.write(stderr)
