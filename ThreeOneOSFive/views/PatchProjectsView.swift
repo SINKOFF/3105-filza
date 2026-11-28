@@ -1,21 +1,14 @@
 import SwiftUI
 import UIKit
 import AudioToolbox
-import NetworkExtension
 
 struct PatchProjectsView: View {
     @StateObject private var store = PatchProjectStore()
     @State private var selectedGame: GameVersion = .normal
 
-    // NextDNS / DNS BAN State
-    @StateObject private var nextDNSService = NextDNSService.shared
-    @AppStorage("nextdns_config_id") private var nextDNSConfigID: String = "1e1e38"
-    @State private var showNextDNSSettingsSheet: Bool = false
-
     // Independent multi-category active states
     @State private var activeAimbotName: String? = nil
     @State private var active3DName: String? = nil
-    @State private var is144FPSActive: Bool = false
 
     // Active transaction receipts for clean restoration of original files
     @State private var activeReceipts: [String: PatchTransactionReceipt] = [:]
@@ -32,7 +25,7 @@ struct PatchProjectsView: View {
     @State private var showAlert: Bool = false
 
     private var hasAnyActive: Bool {
-        activeAimbotName != nil || active3DName != nil || is144FPSActive
+        activeAimbotName != nil || active3DName != nil
     }
 
     enum GameVersion: String, CaseIterable {
@@ -49,19 +42,12 @@ struct PatchProjectsView: View {
 
     // Aimbot items configuration
     private let aimbotList: [(id: String, title: String, patchProjectName: String, isRisk: Bool)] = [
-        ("drag",          "AIM DRAG",              "AIM DRAG",              false),
-        ("body80",        "AIM BODY 80%",          "AIM BODY 80%",          false),
-        ("espffth",       "NEW AIMBOT - ESP FFTH", "NEW AIMBOT - ESP FFTH", false),
-        ("aim_abcd",      "AIMBOT ABCD",           "AIMBOT ABCD",           false),
-        ("aim_menu",      "AIMBOT MENU",           "AIMBOT MENU",           false),
-        ("aim_menu_v1",   "AIMBOT MENU V1",        "AIMBOT MENU V1",        false),
-        ("aim_smooth",    "AIMBOT SMOOTH",         "AIMBOT SMOOTH",         false)
+        ("body100", "AIM BODY 100%", "AIM BODY 100%", false),
+        ("neck",    "AIM NECK",      "AIM NECK",      false)
     ]
-
     // ESP / 3D items configuration
     private let esp3DList: [(id: String, title: String, patchProjectName: String, color: Color)] = [
-        ("pink",          "3D Pink",                 "3D Pink",                 Color(red: 1.00, green: 0.35, blue: 0.70)),
-        ("hologram_blue", "3D Character Hologram Blue", "Character Hologram Blue", Color(red: 0.35, green: 0.70, blue: 1.00))
+        ("hologram_blue", "CHARACTER HOLOGRAM BLUE", "Character Hologram Blue", Color(red: 0.35, green: 0.70, blue: 1.00))
     ]
 
     // Neon & Dark Purple Theme Colors
@@ -211,16 +197,10 @@ struct PatchProjectsView: View {
                                 color: purpleAccent
                             )
                             statusBadge(
-                                label: "ESP 3D",
-                                value: active3DName ?? "OFF",
+                                label: "HOLOGRAM",
+                                value: active3DName != nil ? "ON" : "OFF",
                                 isActive: active3DName != nil,
-                                color: Color.pink
-                            )
-                            statusBadge(
-                                label: "FPS",
-                                value: is144FPSActive ? "144 FPS" : "OFF",
-                                isActive: is144FPSActive,
-                                color: Color.cyan
+                                color: Color(red: 0.35, green: 0.70, blue: 1.00)
                             )
                         }
 
@@ -281,13 +261,13 @@ struct PatchProjectsView: View {
                     )
                     .padding(.horizontal, 20)
 
-                    // ── AIMBOTS SECTION ─────────────────────────────────────
+                    // ── AIM SECTION ─────────────────────────────────────
                     VStack(alignment: .leading, spacing: 10) {
                         HStack {
                             Image(systemName: "scope")
                                 .font(.system(size: 13, weight: .bold))
                                 .foregroundColor(purpleAccent)
-                            Text("AIMBOT CATEGORY")
+                            Text("AIM CATEGORY")
                                 .font(.system(size: 12, weight: .heavy, design: .monospaced))
                                 .foregroundColor(.gray.opacity(0.9))
 
@@ -316,13 +296,13 @@ struct PatchProjectsView: View {
                         }
                     }
 
-                    // ── ESP & 3D SECTION ────────────────────────────────────
+                    // ── CHARACTER SECTION ────────────────────────────────────
                     VStack(alignment: .leading, spacing: 10) {
                         HStack {
                             Image(systemName: "eye.trianglebadge.exclamationmark")
                                 .font(.system(size: 13, weight: .bold))
-                                .foregroundColor(Color.pink)
-                            Text("ESP & 3D SHADERS")
+                                .foregroundColor(Color(red: 0.35, green: 0.70, blue: 1.00))
+                            Text("CHARACTER")
                                 .font(.system(size: 12, weight: .heavy, design: .monospaced))
                                 .foregroundColor(.gray.opacity(0.9))
 
@@ -330,7 +310,7 @@ struct PatchProjectsView: View {
 
                             Text("3D Shaders")
                                 .font(.system(size: 10, weight: .semibold))
-                                .foregroundColor(Color.pink.opacity(0.7))
+                                .foregroundColor(Color(red: 0.35, green: 0.70, blue: 1.00).opacity(0.7))
                         }
                         .padding(.horizontal, 24)
                         .padding(.top, 6)
@@ -350,19 +330,6 @@ struct PatchProjectsView: View {
                                 }
                             )
                         }
-
-                        // 144 FPS Row
-                        let is144Applying = (applyingPatchName == "144 FPS")
-                        patchRow(
-                            title: "144 FPS (Ultra Smooth)",
-                            isSelected: is144FPSActive,
-                            isApplying: is144Applying,
-                            tintColor: Color.cyan,
-                            isRisk: false,
-                            onToggle: {
-                                togglePatch(name: "144 FPS", category: .fps)
-                            }
-                        )
                     }
 
                     // ── Account Safety & Instructions Card ───────────────────
@@ -377,7 +344,7 @@ struct PatchProjectsView: View {
                                 Text("ACCOUNT SAFETY TIP")
                                     .font(.system(size: 11, weight: .heavy, design: .monospaced))
                                     .foregroundColor(.orange)
-                                Text("If you want to play on your main account, use Aim Drag — it has the lowest detection risk.")
+                                Text("If you want to play on your main account, enable AIM NECK — it has the lowest detection risk.")
                                     .font(.system(size: 11))
                                     .foregroundColor(.gray.opacity(0.9))
                             }
@@ -411,9 +378,6 @@ struct PatchProjectsView: View {
                     )
                     .padding(.horizontal, 20)
                     .padding(.top, 4)
-
-                    // ── DNS BAN (NextDNS Engine) ────────────────────────────
-                    dnsBanSection
 
                     Spacer(minLength: 40)
                 }
@@ -595,7 +559,6 @@ struct PatchProjectsView: View {
     enum PatchCategory {
         case aimbot
         case esp3d
-        case fps
     }
 
     private func togglePatch(name: String, category: PatchCategory) {
@@ -627,14 +590,6 @@ struct PatchProjectsView: View {
             }
             active3DName = name
             applySinglePatch(targetPatchName: name, category: .esp3d)
-
-        case .fps:
-            if is144FPSActive {
-                restoreSinglePatch(name: "144 FPS", category: .fps)
-                return
-            }
-            is144FPSActive = true
-            applySinglePatch(targetPatchName: "144 FPS", category: .fps)
         }
     }
 
@@ -677,7 +632,6 @@ struct PatchProjectsView: View {
                     switch category {
                     case .aimbot: if self.activeAimbotName == targetPatchName { self.activeAimbotName = nil }
                     case .esp3d:  if self.active3DName == targetPatchName { self.active3DName = nil }
-                    case .fps:    if targetPatchName == "144 FPS" { self.is144FPSActive = false }
                     }
                     self.alertMessage = "Failed to activate patch: \(error.localizedDescription)"
                     self.showAlert = true
@@ -709,8 +663,6 @@ struct PatchProjectsView: View {
                     if self.activeAimbotName == name { self.activeAimbotName = nil }
                 case .esp3d:
                     if self.active3DName == name { self.active3DName = nil }
-                case .fps:
-                    if name == "144 FPS" { self.is144FPSActive = false }
                 }
 
                 if !autoDeactivateOnly {
@@ -729,7 +681,7 @@ struct PatchProjectsView: View {
 
         Task.detached(priority: .userInitiated) {
             var allProjects = await MainActor.run { store.items.compactMap { $0.project } }
-            let preloadedNames = ["AIM DRAG", "NEW AIMBOT - ESP FFTH", "AIMBOT ABCD", "AIMBOT MENU", "AIMBOT MENU V1", "AIMBOT SMOOTH", "AIMLOCK ULTRA", "AIMBOT 100% HEAD", "WALLHACK 3D", "CHAMS GLOW ESP", "144 FPS"]
+            let preloadedNames = ["AIM BODY 100%", "AIM NECK", "Character Hologram Blue"]
             for name in preloadedNames {
                 if !allProjects.contains(where: { $0.name == name }),
                    let p = PreloadedAssetsService.project(named: name) {
@@ -745,7 +697,6 @@ struct PatchProjectsView: View {
                 self.activeReceipts.removeAll()
                 self.activeAimbotName = nil
                 self.active3DName = nil
-                self.is144FPSActive = false
                 self.isRestoringAll = false
 
                 AudioServicesPlayAlertSound(1054)
@@ -782,363 +733,6 @@ struct PatchProjectsView: View {
             return d
         }
         return modified
-    }
-
-
-    // ── DNS BAN Section (NextDNS Engine) ────────────────────────────────────
-    private var dnsBanSection: some View {
-        VStack(spacing: 12) {
-            // Header
-            HStack {
-                HStack(spacing: 8) {
-                    ZStack {
-                        Circle()
-                            .fill(nextDNSService.isEnabled ? Color.green.opacity(0.2) : purpleAccent.opacity(0.15))
-                            .frame(width: 32, height: 32)
-                        Image(systemName: nextDNSService.isEnabled ? "checkmark.shield.fill" : "shield.lefthalf.filled")
-                            .font(.system(size: 16, weight: .bold))
-                            .foregroundColor(nextDNSService.isEnabled ? .green : purpleAccent)
-                    }
-
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 6) {
-                            Text("DNS BAN")
-                                .font(.system(size: 14, weight: .heavy, design: .rounded))
-                                .foregroundColor(.white)
-                            Text("NEXTDNS")
-                                .font(.system(size: 9, weight: .heavy, design: .monospaced))
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(nextDNSService.isEnabled ? Color.green.opacity(0.25) : purpleAccent.opacity(0.2))
-                                .foregroundColor(nextDNSService.isEnabled ? .green : purpleGlow)
-                                .cornerRadius(4)
-                        }
-                        Text("Encrypted DoH Anti-Ban Filter")
-                            .font(.system(size: 11))
-                            .foregroundColor(.gray)
-                    }
-                }
-
-                Spacer()
-
-                // Configuration ID Button
-                Button {
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    showNextDNSSettingsSheet = true
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "gearshape.fill")
-                            .font(.system(size: 11))
-                        Text(nextDNSConfigID.isEmpty ? "Config" : nextDNSConfigID)
-                            .font(.system(size: 11, weight: .bold, design: .monospaced))
-                    }
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 5)
-                    .background(Color.white.opacity(0.08))
-                    .foregroundColor(.white.opacity(0.9))
-                    .cornerRadius(8)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8)
-                            .stroke(Color.white.opacity(0.15), lineWidth: 1)
-                    )
-                }
-            }
-
-            // Big NextDNS Activation Toggle (Turn ON = Glowing Green, Turn OFF = Stopped)
-            Button {
-                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                nextDNSService.toggle(configID: nextDNSConfigID) { success in
-                    if success {
-                        if nextDNSService.isEnabled {
-                            AudioServicesPlayAlertSound(1054)
-                            showToastMessage("DNS BAN Activated (\(nextDNSConfigID))", isRestore: false)
-                        } else {
-                            AudioServicesPlaySystemSound(1057)
-                            showToastMessage("DNS BAN Stopped", isRestore: true)
-                        }
-                    } else if let err = nextDNSService.errorMessage {
-                        alertMessage = "NextDNS: \(err)"
-                        showAlert = true
-                    }
-                }
-            } label: {
-                HStack(spacing: 14) {
-                    ZStack {
-                        Circle()
-                            .fill(nextDNSService.isEnabled ? Color.white.opacity(0.25) : Color.white.opacity(0.08))
-                            .frame(width: 42, height: 42)
-
-                        if nextDNSService.isLoading {
-                            ProgressView()
-                                .progressViewStyle(CircularProgressViewStyle(tint: .white))
-                        } else {
-                            Image(systemName: "power")
-                                .font(.system(size: 20, weight: .bold))
-                                .foregroundColor(.white)
-                        }
-                    }
-
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(nextDNSService.isEnabled ? "DNS BAN IS ACTIVE" : "ENABLE DNS BAN")
-                            .font(.system(size: 13, weight: .heavy, design: .monospaced))
-                            .foregroundColor(.white)
-
-                        Text(nextDNSService.isEnabled ? "Connected (ID: \(nextDNSConfigID))" : "Tap to activate NextDNS protection")
-                            .font(.system(size: 11))
-                            .foregroundColor(.white.opacity(0.8))
-                            .lineLimit(1)
-                    }
-
-                    Spacer()
-
-                    // Status Indicator
-                    HStack(spacing: 5) {
-                        Circle()
-                            .fill(nextDNSService.isEnabled ? Color.white : Color.gray)
-                            .frame(width: 7, height: 7)
-                        Text(nextDNSService.isEnabled ? "CONNECTED" : "OFF")
-                            .font(.system(size: 10, weight: .heavy, design: .monospaced))
-                            .foregroundColor(.white)
-                    }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(Color.black.opacity(0.25))
-                    .cornerRadius(6)
-                }
-                .padding(14)
-                .background(
-                    nextDNSService.isEnabled ?
-                    LinearGradient(
-                        colors: [Color(red: 0.12, green: 0.78, blue: 0.38), Color(red: 0.08, green: 0.62, blue: 0.28)],
-                        startPoint: .leading,
-                        endPoint: .trailing
-                    ) :
-                    LinearGradient(
-                        colors: [Color(red: 0.15, green: 0.10, blue: 0.22), Color(red: 0.11, green: 0.07, blue: 0.18)],
-                        startPoint: .leading,
-                        endPoint: .trailing
-                    )
-                )
-                .cornerRadius(12)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12)
-                        .stroke(nextDNSService.isEnabled ? Color.green.opacity(0.8) : Color.white.opacity(0.12), lineWidth: 1.5)
-                )
-                .shadow(color: nextDNSService.isEnabled ? Color.green.opacity(0.4) : Color.clear, radius: 10, y: 3)
-            }
-
-            // Quick actions (iOS Settings / Install Apple Profile)
-            HStack(spacing: 10) {
-                Button {
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    nextDNSService.openIOSSettings()
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "slider.horizontal.3")
-                            .font(.system(size: 10))
-                        Text("iOS DNS Settings")
-                            .font(.system(size: 10, weight: .semibold))
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 7)
-                    .background(Color.white.opacity(0.05))
-                    .foregroundColor(.gray)
-                    .cornerRadius(8)
-                }
-
-                Button {
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    nextDNSService.openNextDNSProfile(configID: nextDNSConfigID)
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "arrow.down.doc.fill")
-                            .font(.system(size: 10))
-                        Text("Apple Profile (Backup)")
-                            .font(.system(size: 10, weight: .semibold))
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 7)
-                    .background(Color.white.opacity(0.05))
-                    .foregroundColor(.gray)
-                    .cornerRadius(8)
-                }
-            }
-        }
-        .padding(16)
-        .background(Color(red: 0.10, green: 0.07, blue: 0.16).opacity(0.85))
-        .cornerRadius(16)
-        .overlay(
-            RoundedRectangle(cornerRadius: 16)
-                .stroke(nextDNSService.isEnabled ? Color.green.opacity(0.5) : purpleAccent.opacity(0.25), lineWidth: 1)
-        )
-        .padding(.horizontal, 20)
-        .padding(.top, 4)
-    }
-}
-
-// ── NextDNS Native Service ──────────────────────────────────────────────────
-final class NextDNSService: ObservableObject {
-    static let shared = NextDNSService()
-
-    @Published var isEnabled: Bool = false
-    @Published var isLoading: Bool = false
-    @Published var statusText: String = "Disconnected"
-    @Published var errorMessage: String? = nil
-
-    private let manager = NEDNSSettingsManager.shared()
-
-    private init() {
-        refreshStatus()
-    }
-
-    func refreshStatus() {
-        manager.loadFromPreferences { [weak self] _ in
-            DispatchQueue.main.async {
-                self?.isEnabled = self?.manager.isEnabled ?? false
-                self?.statusText = (self?.manager.isEnabled ?? false) ? "Connected" : "Disconnected"
-            }
-        }
-    }
-
-    func toggle(configID: String, completion: @escaping (Bool) -> Void) {
-        isLoading = true
-        errorMessage = nil
-
-        manager.loadFromPreferences { [weak self] error in
-            guard let self = self else { return }
-            if let error = error {
-                DispatchQueue.main.async {
-                    self.isLoading = false
-                    self.errorMessage = error.localizedDescription
-                    completion(false)
-                }
-                return
-            }
-
-            if self.manager.isEnabled {
-                // Deactivate
-                self.manager.removeFromPreferences { [weak self] err in
-                    DispatchQueue.main.async {
-                        self?.isLoading = false
-                        self?.isEnabled = false
-                        self?.statusText = "Disconnected"
-                        completion(true)
-                    }
-                }
-            } else {
-                // Activate
-                let cleanID = configID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "1e1e38" : configID.trimmingCharacters(in: .whitespacesAndNewlines)
-                let doh = NEDNSOverHTTPSSettings(servers: [
-                    "45.90.28.0",
-                    "45.90.30.0",
-                    "2a07:a8c0::",
-                    "2a07:a8c1::"
-                ])
-                doh.serverURL = URL(string: "https://dns.nextdns.io/\(cleanID)")
-                self.manager.dnsSettings = doh
-                self.manager.localizedDescription = "NextDNS (\(cleanID))"
-
-                self.manager.saveToPreferences { [weak self] saveErr in
-                    DispatchQueue.main.async {
-                        self?.isLoading = false
-                        if let saveErr = saveErr {
-                            self?.errorMessage = saveErr.localizedDescription
-                            completion(false)
-                        } else {
-                            self?.isEnabled = true
-                            self?.statusText = "Connected"
-                            completion(true)
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    func openIOSSettings() {
-        if let url = URL(string: "App-Prefs:root=General&path=ManagedConfigurationList"), UIApplication.shared.canOpenURL(url) {
-            UIApplication.shared.open(url)
-        } else if let url = URL(string: UIApplication.openSettingsURLString) {
-            UIApplication.shared.open(url)
-        }
-    }
-
-    func openNextDNSProfile(configID: String) {
-        let cleanID = configID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "1e1e38" : configID.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let url = URL(string: "https://apple.nextdns.io/\(cleanID)") {
-            UIApplication.shared.open(url)
-        }
-    }
-}
-
-// ── NextDNS Exact Configuration ID View ─────────────────────────────────────
-struct NextDNSConfigIDView: View {
-    @Binding var configID: String
-    @Environment(\.presentationMode) private var presentationMode
-    @State private var localID: String = ""
-
-    var body: some View {
-        NavigationView {
-            ZStack {
-                Color(UIColor.systemGroupedBackground)
-                    .ignoresSafeArea()
-
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        TextField("Configuration ID", text: $localID)
-                            .font(.system(size: 17))
-                            .autocapitalization(.none)
-                            .disableAutocorrection(true)
-
-                        if !localID.isEmpty {
-                            Button {
-                                localID = ""
-                            } label: {
-                                Image(systemName: "xmark.circle.fill")
-                                    .foregroundColor(.gray)
-                            }
-                        }
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
-                    .background(Color(UIColor.secondarySystemGroupedBackground))
-                    .cornerRadius(10)
-                    .padding(.horizontal, 16)
-                    .padding(.top, 24)
-
-                    Text("Find your Configuration ID on the NextDNS Setup page.")
-                        .font(.system(size: 13))
-                        .foregroundColor(.gray)
-                        .padding(.horizontal, 28)
-
-                    Spacer()
-                }
-            }
-            .navigationBarTitle("Configuration ID", displayMode: .inline)
-            .navigationBarItems(
-                leading: Button(action: {
-                    presentationMode.wrappedValue.dismiss()
-                }) {
-                    HStack(spacing: 3) {
-                        Image(systemName: "chevron.left")
-                            .font(.system(size: 16, weight: .semibold))
-                        Text("Settings")
-                            .font(.system(size: 17))
-                    }
-                    .foregroundColor(.blue)
-                },
-                trailing: Button("Save") {
-                    configID = localID.trimmingCharacters(in: .whitespacesAndNewlines)
-                    NextDNSService.shared.refreshStatus()
-                    presentationMode.wrappedValue.dismiss()
-                }
-                .font(.system(size: 17, weight: .bold))
-                .foregroundColor(.blue)
-            )
-        }
-        .onAppear {
-            localID = configID
-        }
     }
 }
 
