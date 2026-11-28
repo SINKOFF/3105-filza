@@ -28,19 +28,8 @@ jobs:
           fi
           xcodebuild -version
 
-          echo "=== Patch actool to ignore missing simulator runtime bug ==="
-          ACTOOL_PATH="$(xcode-select -p)/usr/bin/actool"
-          if [ ! -f "${ACTOOL_PATH}.real" ]; then
-            sudo mv "$ACTOOL_PATH" "${ACTOOL_PATH}.real"
-            sudo tee "$ACTOOL_PATH" > /dev/null << 'EOF'
-#!/bin/bash
-REAL="$(dirname "$0")/actool.real"
-"$REAL" "$@" 2>&1 | grep -v "No simulator runtime version"
-exit 0
-EOF
-            sudo chmod +x "$ACTOOL_PATH"
-            echo "actool wrapper installed successfully at $ACTOOL_PATH"
-          fi
+          echo "=== Patch actool ==="
+          bash .github/scripts/wrap_actool.sh
 
       - name: Build Xcode Project
         run: |
