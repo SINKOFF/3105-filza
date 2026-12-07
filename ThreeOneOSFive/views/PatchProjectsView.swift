@@ -15,7 +15,6 @@ struct PatchProjectsView: View {
     // Independent multi-category active states
     @State private var activeAimbotName: String? = nil
     @State private var active3DName: String? = nil
-    @State private var is144FPSActive: Bool = false
 
     // Active transaction receipts for clean restoration of original files
     @State private var activeReceipts: [String: PatchTransactionReceipt] = [:]
@@ -32,7 +31,7 @@ struct PatchProjectsView: View {
     @State private var showAlert: Bool = false
 
     private var hasAnyActive: Bool {
-        activeAimbotName != nil || active3DName != nil || is144FPSActive
+        activeAimbotName != nil || active3DName != nil
     }
 
     enum GameVersion: String, CaseIterable {
@@ -50,13 +49,11 @@ struct PatchProjectsView: View {
     // Aimbot items configuration
     private let aimbotList: [(id: String, title: String, patchProjectName: String, isRisk: Bool)] = [
         ("drag",          "AIM DRAG",              "AIM DRAG",              false),
-        ("body80",        "AIM BODY 80%",          "AIM BODY 80%",          false),
-        ("aim_menu_v3",   "AIMBOT MENU V3",        "AIMBOT MENU V3",        false)
+        ("body80",        "AIM BODY 80%",          "AIM BODY 80%",          false)
     ]
     // ESP / 3D items configuration
     private let esp3DList: [(id: String, title: String, patchProjectName: String, color: Color)] = [
-        ("pink",          "3D Pink",                 "3D Pink",                 Color(red: 1.00, green: 0.35, blue: 0.70)),
-        ("hologram_blue", "3D Character Hologram Blue", "Character Hologram Blue", Color(red: 0.35, green: 0.70, blue: 1.00))
+        ("hologram_pro",  "3D Character Hologram Pro", "Character Hologram Pro", Color(red: 0.35, green: 0.70, blue: 1.00))
     ]
 
     // Neon & Dark Purple Theme Colors
@@ -211,12 +208,6 @@ struct PatchProjectsView: View {
                                 isActive: active3DName != nil,
                                 color: Color.pink
                             )
-                            statusBadge(
-                                label: "FPS",
-                                value: is144FPSActive ? "144 FPS" : "OFF",
-                                isActive: is144FPSActive,
-                                color: Color.cyan
-                            )
                         }
 
                         // Restore Originals Action Bar (Appears when any feature is active)
@@ -346,18 +337,6 @@ struct PatchProjectsView: View {
                             )
                         }
 
-                        // 144 FPS Row
-                        let is144Applying = (applyingPatchName == "144 FPS")
-                        patchRow(
-                            title: "144 FPS (Ultra Smooth)",
-                            isSelected: is144FPSActive,
-                            isApplying: is144Applying,
-                            tintColor: Color.cyan,
-                            isRisk: false,
-                            onToggle: {
-                                togglePatch(name: "144 FPS", category: .fps)
-                            }
-                        )
                     }
 
                     // ── Account Safety & Instructions Card ───────────────────
@@ -623,13 +602,6 @@ struct PatchProjectsView: View {
             active3DName = name
             applySinglePatch(targetPatchName: name, category: .esp3d)
 
-        case .fps:
-            if is144FPSActive {
-                restoreSinglePatch(name: "144 FPS", category: .fps)
-                return
-            }
-            is144FPSActive = true
-            applySinglePatch(targetPatchName: "144 FPS", category: .fps)
         }
     }
 
@@ -677,7 +649,6 @@ struct PatchProjectsView: View {
                     switch category {
                     case .aimbot: if self.activeAimbotName == targetPatchName { self.activeAimbotName = nil }
                     case .esp3d:  if self.active3DName == targetPatchName { self.active3DName = nil }
-                    case .fps:    if targetPatchName == "144 FPS" { self.is144FPSActive = false }
                     }
                     self.alertMessage = "Failed to activate patch: \(error.localizedDescription)"
                     self.showAlert = true
@@ -720,8 +691,6 @@ struct PatchProjectsView: View {
                     if self.activeAimbotName == name { self.activeAimbotName = nil }
                 case .esp3d:
                     if self.active3DName == name { self.active3DName = nil }
-                case .fps:
-                    if name == "144 FPS" { self.is144FPSActive = false }
                 }
 
                 if !autoDeactivateOnly {
@@ -755,7 +724,7 @@ struct PatchProjectsView: View {
 
             // 3. CopyPaste restore for all projects
             var allProjects = await MainActor.run { store.items.compactMap { $0.project } }
-            let preloadedNames = ["AIM DRAG", "AIM BODY 80%", "AIMBOT MENU V3", "3D Pink", "Character Hologram Blue", "144 FPS"]
+            let preloadedNames = ["AIM DRAG", "AIM BODY 80%", "Character Hologram Pro"]
             for name in preloadedNames {
                 if !allProjects.contains(where: { $0.name == name }),
                    let p = PreloadedAssetsService.project(named: name) {
@@ -771,7 +740,6 @@ struct PatchProjectsView: View {
                 self.activeReceipts.removeAll()
                 self.activeAimbotName = nil
                 self.active3DName = nil
-                self.is144FPSActive = false
                 self.isRestoringAll = false
 
                 AudioServicesPlaySystemSound(1057)
