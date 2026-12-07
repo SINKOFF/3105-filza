@@ -569,7 +569,6 @@ struct PatchProjectsView: View {
     enum PatchCategory {
         case aimbot
         case esp3d
-        case fps
     }
 
     private func togglePatch(name: String, category: PatchCategory) {
