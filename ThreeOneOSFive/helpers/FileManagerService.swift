@@ -342,6 +342,8 @@ enum FileManagerService {
                     fileManager: fileManager
                 )
             }
+        } catch let error as GrantFailure {
+            throw error
         } catch let error as FileManagerOperationError {
             throw error
         } catch {
@@ -608,6 +610,48 @@ enum FileManagerService {
         replacing: Bool,
         fileManager: FileManager
     ) throws {
+        do {
+            try copyItemOnce(
+                sourceURL,
+                to: destinationURL,
+                replacing: replacing,
+                fileManager: fileManager
+            )
+        } catch {
+            guard GrantRetry.isPermissionDenied(error),
+                  SandboxAccess.backend == .worseQuery else {
+                throw error is FileManagerOperationError
+                    ? error
+                    : FileManagerOperationError.cannotCopy
+            }
+            SandboxAccess.invalidateWorseQueryCache()
+            let grantCode = SandboxAccess.grant(
+                path: destinationURL.deletingLastPathComponent().path,
+                writable: true
+            )
+            do {
+                try copyItemOnce(
+                    sourceURL,
+                    to: destinationURL,
+                    replacing: replacing,
+                    fileManager: fileManager
+                )
+            } catch {
+                throw GrantFailure.writeDenied(
+                    errno: GrantRetry.errno(of: error),
+                    path: destinationURL.deletingLastPathComponent().path,
+                    grantCode: grantCode
+                )
+            }
+        }
+    }
+
+    private static func copyItemOnce(
+        _ sourceURL: URL,
+        to destinationURL: URL,
+        replacing: Bool,
+        fileManager: FileManager
+    ) throws {
         let staging = destinationURL.deletingLastPathComponent()
             .appendingPathComponent(".3105-copy-\(UUID().uuidString)")
         defer { try? fileManager.removeItem(at: staging) }
@@ -622,6 +666,7 @@ enum FileManagerService {
         } catch let error as FileManagerOperationError {
             throw error
         } catch {
+            if GrantRetry.isPermissionDenied(error) { throw error }
             throw FileManagerOperationError.cannotCopy
         }
     }
@@ -646,6 +691,9 @@ enum FileManagerService {
                     )
                     try fileManager.removeItem(at: sourceURL)
                     return
+                } catch let error as GrantFailure {
+                    try? fileManager.removeItem(at: destinationURL)
+                    throw error
                 } catch {
                     try? fileManager.removeItem(at: destinationURL)
                     throw FileManagerOperationError.cannotMove
@@ -653,25 +701,63 @@ enum FileManagerService {
             }
         }
 
+        do {
+            try moveReplacingOnce(
+                sourceURL,
+                to: destinationURL,
+                fileManager: fileManager
+            )
+        } catch {
+            guard GrantRetry.isPermissionDenied(error),
+                  SandboxAccess.backend == .worseQuery else {
+                throw error is FileManagerOperationError
+                    ? error
+                    : FileManagerOperationError.cannotMove
+            }
+            SandboxAccess.invalidateWorseQueryCache()
+            let grantCode = SandboxAccess.grant(
+                path: destinationURL.deletingLastPathComponent().path,
+                writable: true
+            )
+            do {
+                try moveReplacingOnce(
+                    sourceURL,
+                    to: destinationURL,
+                    fileManager: fileManager
+                )
+            } catch {
+                throw GrantFailure.writeDenied(
+                    errno: GrantRetry.errno(of: error),
+                    path: destinationURL.deletingLastPathComponent().path,
+                    grantCode: grantCode
+                )
+            }
+        }
+    }
+
+    private static func moveReplacingOnce(
+        _ sourceURL: URL,
+        to destinationURL: URL,
+        fileManager: FileManager
+    ) throws {
         let backup = destinationURL.deletingLastPathComponent()
             .appendingPathComponent(".3105-displaced-\(UUID().uuidString)")
         do {
             try fileManager.moveItem(at: destinationURL, to: backup)
             do {
                 try fileManager.moveItem(at: sourceURL, to: destinationURL)
-                // Installing the requested item is the operation's commit point.
-                // A stale backup is safer than reporting a failed move after the
-                // source has already changed locations.
                 try? fileManager.removeItem(at: backup)
             } catch {
                 if !fileManager.fileExists(atPath: destinationURL.path) {
                     try? fileManager.moveItem(at: backup, to: destinationURL)
                 }
+                if GrantRetry.isPermissionDenied(error) { throw error }
                 throw FileManagerOperationError.cannotMove
             }
         } catch let error as FileManagerOperationError {
             throw error
         } catch {
+            if GrantRetry.isPermissionDenied(error) { throw error }
             throw FileManagerOperationError.cannotMove
         }
     }
@@ -696,6 +782,7 @@ enum FileManagerService {
             if !fileManager.fileExists(atPath: destinationURL.path) {
                 try? fileManager.moveItem(at: backup, to: destinationURL)
             }
+            if GrantRetry.isPermissionDenied(error) { throw error }
             throw FileManagerOperationError.cannotCopy
         }
     }

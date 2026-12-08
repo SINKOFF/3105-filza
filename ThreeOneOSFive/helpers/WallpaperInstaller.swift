@@ -47,7 +47,13 @@ enum WallpaperInstaller {
         try prepareBackupRoot(backupRoot, fileManager: fileManager)
 
         var originalNames: [String: [String]] = [:]
+        var grants: [Int64] = []
+        defer {
+            for grant in grants { SandboxAccess.release(grant) }
+        }
         for (identifier, descriptorDirectory) in layout.extensionDescriptorDirectories {
+            let grant = ContainerStore.grantContainerAccess(descriptorDirectory.path)
+            if grant >= 0 { grants.append(grant) }
             try WallpaperLayoutScanner.validateDirectory(
                 descriptorDirectory,
                 fileManager: fileManager

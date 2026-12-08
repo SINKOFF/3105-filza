@@ -1116,6 +1116,13 @@ struct FileBrowserView: View {
     }
 
     private func fileOperationErrorMessage(_ error: Error) -> String {
+        if let failure = error as? GrantFailure {
+            let base = language.text(failure.errorDescription ?? "sandbox.error.unknown")
+            return "\(base) (\(failure.diagnosticSummary))"
+        }
+        if GrantRetry.isPermissionDenied(error) {
+            return "\(language.text("sandbox.error.write_denied")) (errno=\(GrantRetry.errno(of: error)))"
+        }
         guard let operationError = error as? FileManagerOperationError else {
             return error.localizedDescription
         }
@@ -1151,6 +1158,7 @@ struct FileBrowserView: View {
         hasGranted = true
         isLoadingEntries = true
         let path = currentPath
+        let grantPath = containerPath.isEmpty ? path : containerPath
         let targetBundleID = bundleID
         DispatchQueue.global(qos: .userInitiated).async {
             if shouldGrant {
@@ -1163,8 +1171,8 @@ struct FileBrowserView: View {
                     log("filebrowser: MCM activate \(targetBundleID) -> \(handle), detail=\(detail)")
                 }
                 if handle < 0 {
-                    handle = ContainerStore.grantContainerAccess(path)
-                    log("filebrowser: traversal grant \(path) -> \(handle)")
+                    handle = ContainerStore.grantContainerAccess(grantPath)
+                    log("filebrowser: traversal grant container=\(grantPath) start=\(path) -> \(handle)")
                 }
             }
             let loadedEntries = ContainerStore.listFiles(at: path)

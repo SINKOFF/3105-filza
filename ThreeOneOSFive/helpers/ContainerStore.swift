@@ -38,8 +38,9 @@ struct FileEntry: Identifiable, Hashable {
 enum ContainerStore {
     static let appDataRoot = "/var/mobile/Containers/Data/Application"
     static let systemDataRoot = "/var/mobile/Containers/Data/System"
-    private static var shouldUseBadQuery: Bool {
-        ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 26
+    private static var requiresSandboxGrant: Bool {
+        let backend = SandboxAccess.backend
+        return backend == .badQuery || backend == .worseQuery
     }
     private static let applicationBundleRoots: [(path: String, nested: Bool)] = [
         ("/var/containers/Bundle/Application", true),
@@ -65,7 +66,13 @@ enum ContainerStore {
         guard (try? PatchPathValidator.canonicalBundleIdentifier(bundleID)) == bundleID else {
             return nil
         }
-        // 1. Direct resolution via LSApplicationWorkspace (instant with TrollStore & standard iOS)
+        // 1. LaunchServices CSStore (works across iOS 26/27.2+ without MCM)
+        if let mapped = launchServicesSnapshot()?.containerPath(forBundleID: bundleID),
+           isApplicationContainerPath(mapped) {
+            log("patch: LaunchServices store resolved \(bundleID)")
+            return mapped
+        }
+        // 2. Direct LSApplicationWorkspace / MobileInstallation
         let installed = installedAppsFromAPI()
         if let match = installed.first(where: { $0.bundleID == bundleID }),
            !match.containerPath.isEmpty,
@@ -73,9 +80,10 @@ enum ContainerStore {
             log("patch: LSApplicationWorkspace resolved \(bundleID) -> \(match.containerPath)")
             return match.containerPath
         }
-
-        // 2. Direct filesystem container scan if directory is readable (TrollStore / unsandboxed)
-        if let names = try? FileManager.default.contentsOfDirectory(atPath: appDataRoot), !names.isEmpty {
+        // 3. Direct filesystem container scan (TrollStore / unsandboxed / iOS 15–16)
+        if SandboxAccess.backend == .direct,
+           let names = try? FileManager.default.contentsOfDirectory(atPath: appDataRoot),
+           !names.isEmpty {
             for uuid in names {
                 guard UUID(uuidString: uuid) != nil else { continue }
                 let dir = (appDataRoot as NSString).appendingPathComponent(uuid)
@@ -88,8 +96,7 @@ enum ContainerStore {
                 }
             }
         }
-
-        // 3. MobileContainerManager bridge
+        // 4. MobileContainerManager bridge
         var lookupError: NSString?
         if let path = MCMActivateContainerPath(2, bundleID, false, &lookupError),
            isApplicationContainerPath(path) {
@@ -99,12 +106,24 @@ enum ContainerStore {
         let detail = lookupError.map(String.init) ?? "unavailable"
         log("patch: MHA-C2 could not resolve \(bundleID), detail=\(detail)")
 
-        // 4. Fallback metadata scan for iOS 26+
-        if shouldUseBadQuery || KernelExploit.hasSandboxAccess() {
-            if let scanned = resolveAppContainerPathByMetadataScan(bundleID: bundleID) {
-                log("patch: filesystem metadata scan resolved \(bundleID)")
-                return scanned
+        // 5. containermanager index (iOS 26.7+ / 27.x worse_query)
+        if SandboxAccess.backend == .worseQuery {
+            if let mapped = worse_query_identifier_paths()[bundleID],
+               isApplicationContainerPath(mapped) {
+                log("patch: container index resolved \(bundleID)")
+                return mapped
             }
+            if let reverse = worse_query_path_identifiers().first(where: { $0.value == bundleID })?.key,
+               isApplicationContainerPath(reverse) {
+                log("patch: reverse container index resolved \(bundleID)")
+                return reverse
+            }
+        }
+
+        // 6. Fallback metadata scan
+        if let scanned = resolveAppContainerPathByMetadataScan(bundleID: bundleID) {
+            log("patch: filesystem metadata scan resolved \(bundleID)")
+            return scanned
         }
         return nil
     }
@@ -134,10 +153,19 @@ enum ContainerStore {
 
     static func installedAppsFromAPI() -> [InstalledApp] {
         let raw = installedAppInfo() as? [String: [String: Any]] ?? [:]
+        let snapshot = launchServicesSnapshot()
         var apps: [InstalledApp] = []
         var missingContainer = 0
         for (bundleID, info) in raw {
             var containerPath = info["container"] as? String ?? ""
+            if !containerPath.isEmpty && !isApplicationContainerPath(containerPath) {
+                containerPath = ""
+            }
+            if containerPath.isEmpty,
+               let mapped = snapshot?.containerPath(forBundleID: bundleID),
+               isApplicationContainerPath(mapped) {
+                containerPath = mapped
+            }
             if containerPath.isEmpty {
                 var lookupError: NSString?
                 if let resolved = MCMActivateContainerPath(2, bundleID, false, &lookupError),
@@ -147,17 +175,19 @@ enum ContainerStore {
                     missingContainer += 1
                 }
             }
-            // Skip entries we cannot browse — empty path is dropped by mergers anyway.
             guard !containerPath.isEmpty else { continue }
             apps.append(InstalledApp(
                 bundleID: bundleID,
-                name: info["name"] as? String ?? "",
+                name: AppDisplayNamePolicy.resolve(
+                    bundleID: bundleID,
+                    candidates: [info["name"] as? String, snapshot?.displayName(forBundleID: bundleID)]
+                ),
                 containerPath: containerPath,
                 version: info["version"] as? String ?? "",
                 icon: info["icon"] as? UIImage
             ))
         }
-        log("browser: LS/API apps=\(apps.count) raw=\(raw.count) missingContainer=\(missingContainer)")
+        log("browser: LS/API apps=\(apps.count) raw=\(raw.count) missingContainer=\(missingContainer) launchServices=\(snapshot?.mappedContainerCount ?? 0)")
         return apps
     }
 
@@ -199,18 +229,52 @@ enum ContainerStore {
         return identifiers
     }
 
+    static func activateContainersParallel(
+        _ identifiers: [String],
+        maxConcurrent: Int = 4
+    ) -> (paths: [String: String?], errors: [String: String]) {
+        var results = [String: String?]()
+        var errors = [String: String]()
+        guard !identifiers.isEmpty else { return (results, errors) }
+        let lock = NSLock()
+        let queue = OperationQueue()
+        queue.maxConcurrentOperationCount = max(1, maxConcurrent)
+        for bundleID in identifiers {
+            queue.addOperation {
+                var lookupError: NSString?
+                let activatedPath = MCMActivateContainerPath(2, bundleID, false, &lookupError)
+                lock.lock()
+                results[bundleID] = activatedPath
+                if activatedPath == nil, let detail = lookupError as String?, !detail.isEmpty {
+                    errors[bundleID] = detail
+                }
+                lock.unlock()
+            }
+        }
+        queue.waitUntilAllOperationsAreFinished()
+        return (results, errors)
+    }
+
     static func installedAppsFromMCM(
         identifiers: [String]? = nil,
         bundleMetadata: [String: ApplicationBundleMetadata] = [:]
     ) -> [InstalledApp] {
         let identifiers = identifiers ?? dynamicAppIdentifiers()
+        let snapshot = launchServicesSnapshot()
+
+        let activation = activateContainersParallel(identifiers)
+        let activations = activation.paths
 
         var apps: [InstalledApp] = []
         for (index, bundleID) in identifiers.enumerated() {
-            var lookupError: NSString?
-            guard let containerPath = MCMActivateContainerPath(2, bundleID, false, &lookupError) else {
-                let lookupDetail = lookupError.map { String($0) } ?? "no path"
-                if index < 3 { log("mcm[\(index)]: \(bundleID) -> \(lookupDetail)") }
+            let activatedPath = activations[bundleID] ?? nil
+            let containerPath = activatedPath.flatMap {
+                isApplicationContainerPath($0) ? $0 : nil
+            } ?? snapshot?.containerPath(forBundleID: bundleID)
+            guard let containerPath,
+                  isApplicationContainerPath(containerPath) else {
+                let detail = activation.errors[bundleID] ?? "no path"
+                if index < 3 { log("mcm[\(index)]: \(bundleID) -> \(detail)") }
                 continue
             }
             if index < 3 { log("mcm[\(index)]: \(bundleID) -> \(containerPath)") }
@@ -221,7 +285,11 @@ enum ContainerStore {
                 bundleID: bundleID,
                 name: AppDisplayNamePolicy.resolve(
                     bundleID: bundleID,
-                    candidates: [metadata?.displayName, rawInfo["name"] as? String]
+                    candidates: [
+                        metadata?.displayName,
+                        rawInfo["name"] as? String,
+                        snapshot?.displayName(forBundleID: bundleID),
+                    ]
                 ),
                 containerPath: containerPath,
                 version: rawInfo["version"] as? String ?? metadata?.version ?? "",
@@ -244,18 +312,20 @@ enum ContainerStore {
             return []
         }
 
+        let snapshot = launchServicesSnapshot()
+        let activation = activateContainersParallel(identifiers)
+        let activations = activation.paths
         var apps: [InstalledApp] = []
         for (index, bundleID) in identifiers.enumerated() {
-            var lookupError: NSString?
-            guard let containerPath = MCMActivateContainerPath(
-                2,
-                bundleID,
-                false,
-                &lookupError
-            ),
+            let activatedPath = activations[bundleID] ?? nil
+            let containerPath = activatedPath.flatMap {
+                isApplicationContainerPath($0) ? $0 : nil
+            } ?? snapshot?.containerPath(forBundleID: bundleID)
+            guard let containerPath,
                   isApplicationContainerPath(containerPath) else {
                 if index < 3 {
-                    let detail = lookupError.map { String($0) } ?? "invalid app-data path"
+                    let detail = activation.errors[bundleID]
+                        ?? (activatedPath == nil ? "no path" : "invalid app-data path")
                     log("mha-candidate[\(index)]: \(bundleID) -> \(detail)")
                 }
                 continue
@@ -267,7 +337,11 @@ enum ContainerStore {
                 bundleID: bundleID,
                 name: AppDisplayNamePolicy.resolve(
                     bundleID: bundleID,
-                    candidates: [metadata?.displayName, rawInfo["name"] as? String]
+                    candidates: [
+                        metadata?.displayName,
+                        rawInfo["name"] as? String,
+                        snapshot?.displayName(forBundleID: bundleID),
+                    ]
                 ),
                 containerPath: containerPath,
                 version: rawInfo["version"] as? String ?? metadata?.version ?? "",
@@ -292,7 +366,7 @@ enum ContainerStore {
     ) -> [ApplicationBundleMetadata] {
         let handle = grantContainerAccess(rootPath)
         defer {
-            if handle >= 0 { bad_query_release(handle) }
+            if handle >= 0 { SandboxAccess.release(handle) }
         }
 
         let fileManager = FileManager.default
@@ -334,7 +408,241 @@ enum ContainerStore {
         }
     }
 
+    // MARK: LaunchServices store snapshot
+
+    private struct LaunchServicesStoreCandidate {
+        let url: URL
+        let parentPath: String
+        let modifiedAt: Date
+        let size: Int
+    }
+
+    private static let launchServicesSnapshotLock = NSLock()
+    private static let launchServicesCatalogLock = NSLock()
+    private static var launchServicesSnapshotCache: (signature: String, snapshot: LaunchServicesSnapshot?)?
+    private static var launchServicesActiveCandidate: LaunchServicesStoreCandidate?
+    private static var launchServicesSnapshotMissAt: Date?
+    private static let launchServicesSnapshotMissRetry: TimeInterval = 60 * 60
+
+    private static let launchServicesStorePathKey = "browser.launchServicesStorePath"
+    private static let launchServicesStoreMissKey = "browser.launchServicesStoreMissedAt"
+    private static let launchServicesStoreMissRetry: TimeInterval = 24 * 60 * 60
+
+    static func refreshLaunchServicesSnapshot() {
+        launchServicesSnapshotLock.lock()
+        launchServicesSnapshotCache = nil
+        launchServicesActiveCandidate = nil
+        launchServicesSnapshotMissAt = nil
+        launchServicesSnapshotLock.unlock()
+
+        launchServicesCatalogLock.lock()
+        ContainerCatalogCache.clear()
+        UserDefaults.standard.removeObject(forKey: launchServicesStorePathKey)
+        UserDefaults.standard.removeObject(forKey: launchServicesStoreMissKey)
+        launchServicesCatalogLock.unlock()
+
+        filesystemContainerCacheLock.lock()
+        filesystemContainerCache = nil
+        filesystemContainerCacheLock.unlock()
+    }
+
+    static func launchServicesSnapshot() -> LaunchServicesSnapshot? {
+        launchServicesSnapshotLock.lock()
+        defer { launchServicesSnapshotLock.unlock() }
+
+        let now = Date()
+        if launchServicesSnapshotCache == nil,
+           let missAt = launchServicesSnapshotMissAt,
+           now.timeIntervalSince(missAt) < launchServicesSnapshotMissRetry {
+            return nil
+        }
+        if launchServicesSnapshotCache == nil,
+           let missedAt = UserDefaults.standard.object(forKey: launchServicesStoreMissKey) as? Date,
+           now.timeIntervalSince(missedAt) < launchServicesStoreMissRetry {
+            return nil
+        }
+
+        let candidates = launchServicesStoreCandidates()
+        guard let newest = candidates.max(by: { left, right in
+            if left.modifiedAt != right.modifiedAt {
+                return left.modifiedAt < right.modifiedAt
+            }
+            return left.size < right.size
+        }) else {
+            launchServicesSnapshotCache = nil
+            launchServicesActiveCandidate = nil
+            launchServicesSnapshotMissAt = now
+            log("browser: LaunchServices store not found")
+            return nil
+        }
+        launchServicesActiveCandidate = newest
+
+        let signature = "\(newest.url.path)|\(newest.size)|\(newest.modifiedAt.timeIntervalSince1970)"
+        if let cached = launchServicesSnapshotCache, cached.signature == signature {
+            return cached.snapshot
+        }
+
+        let handle = requiresSandboxGrant ? grantContainerAccess(newest.parentPath) : -1
+        defer {
+            if handle >= 0 { SandboxAccess.release(handle) }
+        }
+        guard let data = try? Data(contentsOf: newest.url, options: .mappedIfSafe),
+              data.count <= LaunchServicesStore.maximumStoreBytes else {
+            log("browser: LaunchServices store read failed \(newest.url.lastPathComponent)")
+            launchServicesSnapshotCache = (signature, nil)
+            return nil
+        }
+        guard let snapshot = LaunchServicesStore.parse(data) else {
+            log("browser: LaunchServices store parse failed \(newest.url.lastPathComponent) bytes=\(data.count)")
+            launchServicesSnapshotCache = (signature, nil)
+            return nil
+        }
+
+        launchServicesSnapshotCache = (signature, snapshot)
+        launchServicesSnapshotMissAt = nil
+        log("browser: LaunchServices layout=\(snapshot.layoutLabel) containers=\(snapshot.mappedContainerCount) names=\(snapshot.decodedNameCount) bytes=\(data.count)")
+        return snapshot
+    }
+
+    private static func activeLaunchServicesStoreCandidate() -> LaunchServicesStoreCandidate? {
+        launchServicesSnapshotLock.lock()
+        defer { launchServicesSnapshotLock.unlock() }
+        return launchServicesActiveCandidate
+    }
+
+    private static func rememberedLaunchServicesStoreCandidate() -> LaunchServicesStoreCandidate? {
+        guard let path = UserDefaults.standard.string(forKey: launchServicesStorePathKey) else {
+            return nil
+        }
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: path),
+              let sizeNumber = attributes[.size] as? NSNumber,
+              sizeNumber.intValue >= LaunchServicesStore.minimumStoreBytes,
+              sizeNumber.intValue <= LaunchServicesStore.maximumStoreBytes,
+              let modifiedAt = attributes[.modificationDate] as? Date,
+              let headerHandle = try? FileHandle(forReadingFrom: URL(fileURLWithPath: path)) else {
+            UserDefaults.standard.removeObject(forKey: launchServicesStorePathKey)
+            return nil
+        }
+        let magic = (try? headerHandle.read(upToCount: 4)) ?? Data()
+        try? headerHandle.close()
+        guard magic == Data([0x62, 0x64, 0x73, 0x6c]) else {
+            UserDefaults.standard.removeObject(forKey: launchServicesStorePathKey)
+            return nil
+        }
+        return LaunchServicesStoreCandidate(
+            url: URL(fileURLWithPath: path),
+            parentPath: (path as NSString).deletingLastPathComponent,
+            modifiedAt: modifiedAt,
+            size: sizeNumber.intValue
+        )
+    }
+
+    private static func launchServicesStoreCandidates() -> [LaunchServicesStoreCandidate] {
+        if let remembered = rememberedLaunchServicesStoreCandidate() {
+            return [remembered]
+        }
+        if let missedAt = UserDefaults.standard.object(forKey: launchServicesStoreMissKey) as? Date,
+           Date().timeIntervalSince(missedAt) < launchServicesStoreMissRetry {
+            return []
+        }
+
+        var candidates: [LaunchServicesStoreCandidate] = []
+        var visited = Set<String>()
+
+        let inspectLock = NSLock()
+        func inspectDirectoryConcurrent(_ rawPath: String) {
+            let directory = canonicalLookupPath(rawPath)
+            inspectLock.lock()
+            guard visited.insert(directory).inserted else {
+                inspectLock.unlock()
+                return
+            }
+            inspectLock.unlock()
+
+            let handle = requiresSandboxGrant ? grantContainerAccess(directory) : -1
+            defer {
+                if handle >= 0 { SandboxAccess.release(handle) }
+            }
+
+            let names = (try? FileManager.default.contentsOfDirectory(atPath: directory)) ?? []
+            for name in names where name.hasPrefix("com.apple.LaunchServices-")
+                && name.hasSuffix(".csstore") {
+                let path = (directory as NSString).appendingPathComponent(name)
+                guard let attributes = try? FileManager.default.attributesOfItem(atPath: path),
+                      let sizeNumber = attributes[.size] as? NSNumber,
+                      sizeNumber.intValue >= LaunchServicesStore.minimumStoreBytes,
+                      sizeNumber.intValue <= LaunchServicesStore.maximumStoreBytes,
+                      let modifiedAt = attributes[.modificationDate] as? Date else {
+                    continue
+                }
+                guard let headerHandle = try? FileHandle(forReadingFrom: URL(fileURLWithPath: path)) else {
+                    continue
+                }
+                let magic = (try? headerHandle.read(upToCount: 4)) ?? Data()
+                try? headerHandle.close()
+                guard magic == Data([0x62, 0x64, 0x73, 0x6c]) else { continue }
+                inspectLock.lock()
+                candidates.append(LaunchServicesStoreCandidate(
+                    url: URL(fileURLWithPath: path),
+                    parentPath: directory,
+                    modifiedAt: modifiedAt,
+                    size: sizeNumber.intValue
+                ))
+                inspectLock.unlock()
+            }
+        }
+
+        let daemonRoots = [
+            "/var/mobile/Containers/Data/InternalDaemon",
+            systemDataRoot,
+        ]
+        for root in daemonRoots {
+            var containers = enumerateDirectoriesWithTraversalGrant(path: root)
+            if containers.isEmpty {
+                containers = enumerateDirectories(path: root)
+            }
+            let cachePaths = containers.map {
+                ($0 as NSString).appendingPathComponent("Library/Caches")
+            }
+            DispatchQueue.concurrentPerform(iterations: cachePaths.count) { index in
+                inspectDirectoryConcurrent(cachePaths[index])
+            }
+        }
+        inspectDirectoryConcurrent("/var/db/lsd")
+        inspectDirectoryConcurrent("/var/mobile/Library/Caches")
+
+        if let best = candidates.max(by: { left, right in
+            if left.modifiedAt != right.modifiedAt {
+                return left.modifiedAt < right.modifiedAt
+            }
+            return left.size < right.size
+        }) {
+            UserDefaults.standard.set(best.url.path, forKey: launchServicesStorePathKey)
+            UserDefaults.standard.removeObject(forKey: launchServicesStoreMissKey)
+        } else {
+            UserDefaults.standard.set(Date(), forKey: launchServicesStoreMissKey)
+        }
+        return candidates
+    }
+
     static func launchServicesStoreIdentifiers() -> [String] {
+        var identifiers: [String] = []
+        var seenIdentifiers = Set<String>()
+        if let snapshot = launchServicesSnapshot(), !snapshot.containerBundleIDs.isEmpty {
+            for bundleID in snapshot.containerBundleIDs.values where seenIdentifiers.insert(bundleID).inserted {
+                guard ContainerBundleCandidateResolver.isValidBundleIdentifier(bundleID),
+                      !bundleID.hasPrefix("group."),
+                      !bundleID.hasPrefix("systemgroup.") else {
+                    continue
+                }
+                identifiers.append(bundleID)
+            }
+            if !identifiers.isEmpty {
+                log("browser: LaunchServices identifiers=\(identifiers.count) layout=\(snapshot.layoutLabel) (snapshot)")
+                return identifiers
+            }
+        }
+
         var cachePaths: [String] = []
         var seenCachePaths = Set<String>()
 
@@ -355,7 +663,7 @@ enum ContainerStore {
             let cachePath = (servicePath as NSString).appendingPathComponent("Library/Caches")
             addCachePath(cachePath)
             leasedCachePaths.insert(ContainerDiscoveryMerger.canonicalPath(cachePath))
-        } else if shouldUseBadQuery {
+        } else if requiresSandboxGrant {
             let detail = serviceLookupError.map { String($0) } ?? "no path"
             log("browser: MCM com.apple.lsd activation unavailable detail=\(detail)")
         }
@@ -365,22 +673,15 @@ enum ContainerStore {
             ? enumerateDirectories(path: systemDataRoot)
             : traversedSystemDirectories
         for directory in systemDirectories {
-            // Attempt the raw metadata read even without a traversal grant:
-            // it succeeds when the sandbox escape is active, which is the
-            // only path left when MCM/bad_query grants are denied.
             guard readContainerMetadata(containerPath: directory)?.bundleID == "com.apple.lsd" else {
                 continue
             }
             addCachePath((directory as NSString).appendingPathComponent("Library/Caches"))
         }
 
-        // Older and Simulator layouts keep the same store outside the MCM
-        // service-container layout. They are harmless fallbacks on device.
         addCachePath("/var/db/lsd")
         addCachePath("/var/mobile/Library/Caches")
 
-        var identifiers: [String] = []
-        var seenIdentifiers = Set<String>()
         let maximumCandidateCount = 65_536
 
         for cachePath in cachePaths where identifiers.count < maximumCandidateCount {
@@ -388,7 +689,7 @@ enum ContainerStore {
                 ContainerDiscoveryMerger.canonicalPath(cachePath)
             )
             let handle: Int64
-            if hasLease || !shouldUseBadQuery {
+            if hasLease || !requiresSandboxGrant {
                 handle = -1
             } else {
                 handle = grantContainerAccess(cachePath)
@@ -398,7 +699,7 @@ enum ContainerStore {
                 }
             }
             defer {
-                if handle >= 0 { bad_query_release(handle) }
+                if handle >= 0 { SandboxAccess.release(handle) }
             }
 
             let names = (try? FileManager.default.contentsOfDirectory(atPath: cachePath)) ?? []
@@ -427,6 +728,14 @@ enum ContainerStore {
         return identifiers
     }
 
+    static func canonicalLookupPath(_ path: String) -> String {
+        let clean = path.hasSuffix("/") && path.count > 1 ? String(path.dropLast()) : path
+        if clean == "/var" || clean.hasPrefix("/var/") {
+            return "/private" + clean
+        }
+        return clean
+    }
+
     static func isApplicationContainerPath(_ path: String) -> Bool {
         let canonicalRoot = ContainerDiscoveryMerger.canonicalPath(appDataRoot)
         let canonicalPath = ContainerDiscoveryMerger.canonicalPath(path)
@@ -436,13 +745,33 @@ enum ContainerStore {
 
     // MARK: Filesystem discovery
 
-    static func enumerateDirectories(path: String, maxInode: Int64 = 2_000_000) -> [String] {
+    static func enumerateDirectories(
+        path: String,
+        maxInode: Int64 = 2_000_000,
+        token: ScanToken? = nil,
+        progress: ((Int64, Int64) -> Void)? = nil
+    ) -> [String] {
         let clean = path.hasSuffix("/") ? String(path.dropLast()) : path
         guard clean.hasPrefix("/") else { return [] }
+        if token?.isCancelled == true { return [] }
 
         if let names = try? FileManager.default.contentsOfDirectory(atPath: clean), !names.isEmpty {
             return names.map { (clean as NSString).appendingPathComponent($0) }
         }
+
+        let wantsPrivatePrefix = clean.hasPrefix("/private/")
+        let dynamicCeiling = Pathleak.dynamicMaxInode(directory: clean, ceiling: UInt64(max(1, maxInode)), token: token)
+        let leaked = Pathleak.list(
+            directory: clean,
+            maxInode: dynamicCeiling,
+            token: token,
+            progress: progress
+        )
+        if !leaked.isEmpty {
+            log("enumerate: pathleak for \(clean) -> \(leaked.count) entries")
+            return wantsPrivatePrefix ? leaked.map { "/private" + $0 } : leaked
+        }
+        if token?.isCancelled == true { return [] }
 
         var pathC = clean.utf8CString.map { Int8($0) }
         guard let result = bad_query_list(&pathC, maxInode) else {
@@ -456,20 +785,25 @@ enum ContainerStore {
         } else {
             log("enumerate: FileManager+inode unavailable for \(clean)")
         }
+        progress?(Int64(max(1, maxInode)), Int64(max(1, maxInode)))
         return list
     }
 
-    static func enumerateDirectoriesWithTraversalGrant(path: String) -> [String] {
-        if !shouldUseBadQuery {
+    static func enumerateDirectoriesWithTraversalGrant(
+        path: String,
+        token: ScanToken? = nil,
+        progress: ((Int64, Int64) -> Void)? = nil
+    ) -> [String] {
+        if !requiresSandboxGrant {
             if let names = try? FileManager.default.contentsOfDirectory(atPath: path), !names.isEmpty {
                 return names.map { (path as NSString).appendingPathComponent($0) }
             }
-            return enumerateDirectories(path: path)
+            return enumerateDirectories(path: path, token: token, progress: progress)
         }
 
         let handle = grantContainerAccess(path)
         if handle >= 0 {
-            defer { bad_query_release(handle) }
+            defer { SandboxAccess.release(handle) }
             if let names = try? FileManager.default.contentsOfDirectory(atPath: path), !names.isEmpty {
                 return names.map { (path as NSString).appendingPathComponent($0) }
             }
@@ -477,7 +811,7 @@ enum ContainerStore {
             log("browser: root traversal grant failed \(path) -> \(handle)")
         }
 
-        return enumerateDirectories(path: path)
+        return enumerateDirectories(path: path, token: token, progress: progress)
     }
 
     static func readContainerMetadata(containerPath: String) -> ContainerMetadata? {
@@ -517,25 +851,90 @@ enum ContainerStore {
     }
 
     static func grantContainerAccess(_ containerPath: String) -> Int64 {
-        guard shouldUseBadQuery else { return -1 }
-        let clean = containerPath.hasSuffix("/") ? String(containerPath.dropLast()) : containerPath
-        var pathC = clean.utf8CString.map { Int8($0) }
-        return bad_query(&pathC, true, nil, false)
+        guard requiresSandboxGrant else { return -1 }
+        return SandboxAccess.grant(path: containerPath)
     }
 
-    static func containersFromFilesystem() -> [InstalledApp] {
-        let grantedDirectories = enumerateDirectoriesWithTraversalGrant(path: appDataRoot)
-        let dirs: [String]
+    private static let filesystemContainerCacheLock = NSLock()
+    private static var filesystemContainerCache: (timestamp: Date, apps: [InstalledApp])?
+    private static let filesystemContainerCacheTTL: TimeInterval = 10
+
+    static func containersFromFilesystem(
+        refresh: Bool = false,
+        token: ScanToken? = nil,
+        progress: ((Int64, Int64) -> Void)? = nil
+    ) -> [InstalledApp] {
+        filesystemContainerCacheLock.lock()
+        if !refresh,
+           let cache = filesystemContainerCache,
+           Date().timeIntervalSince(cache.timestamp) < filesystemContainerCacheTTL {
+            let apps = cache.apps
+            filesystemContainerCacheLock.unlock()
+            log("browser: filesystem cache hit \(apps.count) containers")
+            return apps
+        }
+        filesystemContainerCacheLock.unlock()
+
+        let apps = discoverFilesystemContainers(token: token, progress: progress)
+        if token?.isCancelled == true { return apps }
+        filesystemContainerCacheLock.lock()
+        filesystemContainerCache = (Date(), apps)
+        filesystemContainerCacheLock.unlock()
+        return apps
+    }
+
+    private static func discoverFilesystemContainers(
+        token: ScanToken? = nil,
+        progress: ((Int64, Int64) -> Void)? = nil
+    ) -> [InstalledApp] {
+        let grantedDirectories = enumerateDirectoriesWithTraversalGrant(
+            path: appDataRoot,
+            token: token,
+            progress: progress
+        )
+        var dirs: [String]
         if grantedDirectories.isEmpty {
-            dirs = enumerateDirectories(path: appDataRoot)
+            dirs = enumerateDirectories(path: appDataRoot, token: token, progress: progress)
             log("browser: filesystem root=\(appDataRoot) inode fallback enumerated \(dirs.count) containers")
         } else {
             dirs = grantedDirectories
             log("browser: filesystem root=\(appDataRoot) traversal enumerated \(dirs.count) containers")
         }
+        if token?.isCancelled == true { return [] }
+
+        let snapshot = launchServicesSnapshot()
+        if let snapshot {
+            let root = canonicalLookupPath(appDataRoot)
+            var seen = Set(dirs.map { canonicalLookupPath($0) })
+            var added = 0
+            for path in snapshot.containerPaths where path.hasPrefix(root + "/") {
+                let canonical = canonicalLookupPath(path)
+                guard seen.insert(canonical).inserted,
+                      FileManager.default.fileExists(atPath: path) else {
+                    continue
+                }
+                dirs.append(path)
+                added += 1
+            }
+            if added > 0 {
+                log("browser: LaunchServices added \(added) containers missed by the scan")
+            }
+        }
+
         let apps = dirs.compactMap { dir -> InstalledApp? in
             let uuid = (dir as NSString).lastPathComponent
             guard UUID(uuidString: uuid) != nil else { return nil }
+            if let bundleID = snapshot?.bundleID(forContainerPath: dir),
+               ContainerBundleCandidateResolver.isValidBundleIdentifier(bundleID),
+               !bundleID.hasPrefix("systemgroup.") {
+                return InstalledApp(
+                    bundleID: bundleID,
+                    name: snapshot?.displayName(forBundleID: bundleID) ?? "",
+                    containerPath: dir,
+                    version: "",
+                    icon: nil
+                )
+            }
             let fallback = ContainerIdentityResolver.fallbackIdentity(containerPath: dir)
             return InstalledApp(
                 bundleID: fallback.bundleID,
@@ -556,9 +955,40 @@ enum ContainerStore {
     ) -> InstalledApp? {
         guard UUID(uuidString: fallback.bundleID) != nil else { return fallback }
 
-        // Read the MCM metadata plist directly. With the sandbox escape
-        // active the raw read succeeds even when every MCM/bad_query grant
-        // is denied; without it the read simply fails and we fall through.
+        if let snapshot = launchServicesSnapshot(),
+           let mappedID = snapshot.bundleID(forContainerPath: fallback.containerPath),
+           ContainerBundleCandidateResolver.isValidBundleIdentifier(mappedID),
+           !mappedID.hasPrefix("systemgroup.") {
+            let info = appInfoForBundleID(mappedID) as? [String: Any] ?? [:]
+            return InstalledApp(
+                bundleID: mappedID,
+                name: AppDisplayNamePolicy.resolve(
+                    bundleID: mappedID,
+                    candidates: [snapshot.displayName(forBundleID: mappedID), info["name"] as? String]
+                ),
+                containerPath: fallback.containerPath,
+                version: info["version"] as? String ?? "",
+                icon: info["icon"] as? UIImage
+            )
+        }
+
+        if SandboxAccess.backend == .worseQuery,
+           let mappedID = worse_query_path_identifiers()[canonicalLookupPath(fallback.containerPath)],
+           ContainerBundleCandidateResolver.isValidBundleIdentifier(mappedID),
+           !mappedID.hasPrefix("systemgroup.") {
+            let info = appInfoForBundleID(mappedID) as? [String: Any] ?? [:]
+            return InstalledApp(
+                bundleID: mappedID,
+                name: AppDisplayNamePolicy.resolve(
+                    bundleID: mappedID,
+                    candidates: [info["name"] as? String ?? ""]
+                ),
+                containerPath: fallback.containerPath,
+                version: info["version"] as? String ?? "",
+                icon: info["icon"] as? UIImage
+            )
+        }
+
         if let metadata = readContainerMetadata(containerPath: fallback.containerPath) {
             let bundleID = metadata.bundleID.trimmingCharacters(in: .whitespacesAndNewlines)
             if ContainerBundleCandidateResolver.isValidBundleIdentifier(bundleID),
@@ -579,7 +1009,7 @@ enum ContainerStore {
 
         let handle = grantContainerAccess(fallback.containerPath)
         defer {
-            if handle >= 0 { bad_query_release(handle) }
+            if handle >= 0 { SandboxAccess.release(handle) }
         }
 
         let libraryPath = (fallback.containerPath as NSString).appendingPathComponent("Library")
@@ -680,7 +1110,7 @@ enum ContainerStore {
     ) -> [InstalledApp] {
         let knownByBundleID = Dictionary(knownApps.map { ($0.bundleID, $0) }, uniquingKeysWith: { first, _ in first })
         var inferredCount = 0
-        let result = apps.enumerated().map { index, app -> InstalledApp in
+        let result = apps.enumerated().map { _, app -> InstalledApp in
             guard UUID(uuidString: app.bundleID) != nil,
                   let inferred = autoreleasepool(invoking: {
                       inferredApp(

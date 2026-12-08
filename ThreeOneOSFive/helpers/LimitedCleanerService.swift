@@ -102,6 +102,9 @@ enum LimitedCleanerService {
             throw LimitedCleanerError.unsafeContainerRoot
         }
 
+        let grant = ContainerStore.grantContainerAccess(root.path)
+        defer { SandboxAccess.release(grant) }
+
         let descriptor = open(
             root.path,
             O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW

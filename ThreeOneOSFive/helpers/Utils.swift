@@ -70,6 +70,7 @@ enum AppInfo {
         }
         return String(cString: value)
     }
+    static let cachedOSBuild: String = osBuild
     static var machineName: String {
         var s = utsname(); uname(&s)
         return Mirror(reflecting: s.machine).children.reduce("") { id, e in

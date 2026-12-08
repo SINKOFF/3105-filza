@@ -16,5 +16,9 @@
     <true/>
     <key>get-task-allow</key>
     <true/>
+    <key>com.apple.security.application-groups</key>
+    <array>
+        <string>group.com.sinko.3105</string>
+    </array>
 </dict>
 </plist>

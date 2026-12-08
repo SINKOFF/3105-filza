@@ -26,6 +26,22 @@ enum AppLanguage: String, CaseIterable, Identifiable {
         String(format: text(key), locale: locale, arguments: arguments)
     }
 
+    func text(_ key: String, arguments: [String]) -> String {
+        String(format: text(key), locale: locale, arguments: arguments)
+    }
+
+    func hasText(_ key: String) -> Bool {
+        localizedBundle.localizedString(forKey: key, value: "", table: nil) != ""
+    }
+
+    func errorText(_ error: Error) -> String {
+        let description = error.localizedDescription
+        if hasText(description) {
+            return text(description)
+        }
+        return description
+    }
+
     private var localizedBundle: Bundle {
         guard let path = Bundle.main.path(forResource: rawValue, ofType: "lproj"),
               let bundle = Bundle(path: path) else {

@@ -73,6 +73,17 @@
 		3105LIC1 /* LicenseService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105LIC2; };
 		3105LIC3 /* LicenseActivationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105LIC4; };
 		3105BG01 /* bg.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = 3105BG00; };
+		3105W201 /* worse_query.m in Sources */ = {isa = PBXBuildFile; fileRef = 3105W101; };
+		3105W202 /* DeviceCPU.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105W102; };
+		3105W203 /* JailbreakDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105W103; };
+		3105W204 /* IOSurfaceUAFProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105W104; };
+		3105W205 /* GrantRetry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105W105; };
+		3105W206 /* SandboxDiagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105W106; };
+		3105W207 /* SandboxAccess.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105W107; };
+		3105W208 /* Pathleak.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105W108; };
+		3105W209 /* LaunchServicesStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105W109; };
+		3105W210 /* UnlockView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105W110; };
+		3105W211 /* UnlockBanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105W111; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -160,6 +171,18 @@
 		3105PL02 /* PreloadedAssetsService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreloadedAssetsService.swift; sourceTree = "<group>"; };
 		3105LIC2 /* LicenseService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LicenseService.swift; sourceTree = "<group>"; };
 		3105LIC4 /* LicenseActivationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LicenseActivationView.swift; sourceTree = "<group>"; };
+		3105W100 /* worse_query.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = worse_query.h; sourceTree = "<group>"; };
+		3105W101 /* worse_query.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = worse_query.m; sourceTree = "<group>"; };
+		3105W102 /* DeviceCPU.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceCPU.swift; sourceTree = "<group>"; };
+		3105W103 /* JailbreakDetector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JailbreakDetector.swift; sourceTree = "<group>"; };
+		3105W104 /* IOSurfaceUAFProbe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IOSurfaceUAFProbe.swift; sourceTree = "<group>"; };
+		3105W105 /* GrantRetry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GrantRetry.swift; sourceTree = "<group>"; };
+		3105W106 /* SandboxDiagnostics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SandboxDiagnostics.swift; sourceTree = "<group>"; };
+		3105W107 /* SandboxAccess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SandboxAccess.swift; sourceTree = "<group>"; };
+		3105W108 /* Pathleak.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Pathleak.swift; sourceTree = "<group>"; };
+		3105W109 /* LaunchServicesStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchServicesStore.swift; sourceTree = "<group>"; };
+		3105W110 /* UnlockView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnlockView.swift; sourceTree = "<group>"; };
+		3105W111 /* UnlockBanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnlockBanner.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -212,6 +235,8 @@
 			children = (
 				3105A029 /* bad_query.c */,
 				3105A040 /* bad_query.h */,
+				3105W101 /* worse_query.m */,
+				3105W100 /* worse_query.h */,
 				3105A030 /* mcm_bridge.m */,
 				3105A041 /* mcm_bridge.h */,
 				3105F100 /* wallpaper_zip.c */,
@@ -237,6 +262,8 @@
 				3105F106 /* WallpaperLabView.swift */,
 				3105F108 /* OnboardingView.swift */,
 				3105LIC4 /* LicenseActivationView.swift */,
+				3105W110 /* UnlockView.swift */,
+				3105W111 /* UnlockBanner.swift */,
 			);
 			path = views;
 			sourceTree = "<group>";
@@ -284,6 +311,14 @@
 				3105A025 /* Utils.swift */,
 				3105A026 /* SBX.swift */,
 				3105A027 /* MG.swift */,
+				3105W102 /* DeviceCPU.swift */,
+				3105W103 /* JailbreakDetector.swift */,
+				3105W104 /* IOSurfaceUAFProbe.swift */,
+				3105W105 /* GrantRetry.swift */,
+				3105W106 /* SandboxDiagnostics.swift */,
+				3105W107 /* SandboxAccess.swift */,
+				3105W108 /* Pathleak.swift */,
+				3105W109 /* LaunchServicesStore.swift */,
 			);
 			path = helpers;
 			sourceTree = "<group>";
@@ -429,6 +464,17 @@
 				3105H200,
 				3105I200,
 				3105I201,
+				3105W201,
+				3105W202,
+				3105W203,
+				3105W204,
+				3105W205,
+				3105W206,
+				3105W207,
+				3105W208,
+				3105W209,
+				3105W210,
+				3105W211,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

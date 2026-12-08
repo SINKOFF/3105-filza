@@ -15,7 +15,9 @@ struct ThreeOneOSFiveApp: App {
 
     init() {
         setupLogCapture()
-        log("app: 3105 launching — iOS \(AppInfo.osVersion) (\(AppInfo.osBuild)) \(AppInfo.machineName)")
+        let cpu = DeviceCPU.cpuFamily.map { String(format: "0x%X", $0) } ?? "unknown"
+        log("app: 3105 launching — iOS \(AppInfo.osVersion) (\(AppInfo.osBuild)) \(AppInfo.machineName) cpu=\(cpu)")
+        SandboxAccess.prepare()
         PreloadedAssetsService.seedIfNeeded()
     }
 
@@ -115,11 +117,19 @@ class AppState: ObservableObject {
             major: AppInfo.versionTuple.major,
             minor: AppInfo.versionTuple.minor,
             patch: AppInfo.versionTuple.patch,
-            build: AppInfo.osBuild
+            build: AppInfo.osBuild,
+            isA10: DeviceCPU.isA10
         )
     }
 
     var isSupported: Bool { unsupportedMessage == nil }
+
+    var needsUnlock: Bool {
+        ExploitSupportPolicy.requiresExplicitUnlock(
+            isKernelBackend: SandboxAccess.backend == .kernel,
+            hasAccess: exploitStatus.isSuccess
+        )
+    }
 
     func detectSupport() {
         let v = AppInfo.versionTuple
@@ -127,7 +137,9 @@ class AppState: ObservableObject {
             major: v.major,
             minor: v.minor,
             patch: v.patch,
-            build: AppInfo.osBuild
+            build: AppInfo.osBuild,
+            isA10: DeviceCPU.isA10,
+            hasNoSandbox: SandboxAccess.hasNoSandboxEntitlement
         )
 #if targetEnvironment(simulator)
         if ProcessInfo.processInfo.arguments.contains("--simulate-access") {
@@ -135,22 +147,36 @@ class AppState: ObservableObject {
         }
 #endif
 
-        unsupportedMessage = supported ? nil : "iOS \(AppInfo.osVersion) (\(AppInfo.osBuild))"
+        if !supported {
+            if let reason = RejectionReason.make(
+                major: v.major,
+                minor: v.minor,
+                patch: v.patch,
+                build: AppInfo.osBuild,
+                osVersion: "iOS \(AppInfo.osVersion) (\(AppInfo.osBuild))",
+                isA10: DeviceCPU.isA10,
+                hasNoSandbox: SandboxAccess.hasNoSandboxEntitlement
+            ) {
+                let lang = AppLanguage(rawValue: UserDefaults.standard.string(forKey: AppLanguage.storageKey) ?? "") ?? .english
+                unsupportedMessage = lang.text(reason.key, arguments: reason.arguments)
+            } else {
+                unsupportedMessage = "iOS \(AppInfo.osVersion) (\(AppInfo.osBuild))"
+            }
+        } else {
+            unsupportedMessage = nil
+        }
+
         if let unsupportedMessage {
             exploitStatus = .unsupported(unsupportedMessage)
             return
         }
 
-        let applicable = KernelExploit.isApplicable(
-            major: v.major,
-            minor: v.minor,
-            patch: v.patch,
-            build: AppInfo.osBuild
-        )
-        guard applicable else {
+        if SandboxAccess.backend == .direct {
             exploitStatus = .success(method: "Direct File Access (TrollStore)")
             return
         }
+
+        guard kernelExploitApplicable else { return }
 
         refreshKernelExploitStatus()
         maybeAutoRunKernelExploit()
@@ -162,20 +188,18 @@ class AppState: ObservableObject {
               !exploitStatus.isFailed,
               !autoRunAttempted else { return }
         autoRunAttempted = true
-        log("app: starting kernel exploit automatically")
+        log("app: starting \(SandboxAccess.backend.displayName) setup automatically")
         runKernelExploitIfNeeded()
     }
 
     private func refreshKernelExploitStatus() {
         guard !kernelExploitRunning else { return }
 
-        // iOS < 26: kernel R/W success persists (no sandbox probe)
-        // iOS >= 26: verify full sandbox escape is still active
         if KernelExploit.requiresSandboxEscape {
             if KernelExploit.hasSandboxAccess() {
                 if !exploitStatus.isSuccess {
-                    exploitStatus = .success(method: "kexploit")
-                    log("app: existing sandbox access is still active; skipping kernel exploit")
+                    exploitStatus = .success(method: SandboxAccess.backend.displayName)
+                    log("app: existing \(SandboxAccess.backend.displayName) access is still active")
                 }
             } else if exploitStatus.isSuccess {
                 exploitStatus = .notStarted
@@ -186,26 +210,31 @@ class AppState: ObservableObject {
 
     func runKernelExploitIfNeeded() {
         refreshKernelExploitStatus()
-        guard !kernelExploitRunning,
-              !exploitStatus.isSuccess,
-              !exploitStatus.isFailed else { return }
+        guard ExploitRetryPolicy.canStart(
+            isRunning: kernelExploitRunning,
+            isSuccess: exploitStatus.isSuccess
+        ) else { return }
+        if exploitStatus.isFailed {
+            log("app: retrying \(SandboxAccess.backend.displayName) chain after a previous failure")
+        }
         kernelExploitRunning = true
         exploitStatus = .notStarted
-        log("app: running kernel exploit on background...")
+        let backend = SandboxAccess.backend
+        log("app: running \(backend.displayName) access setup on background...")
         DispatchQueue.global(qos: .userInitiated).async {
-            let ok = KernelExploit.run()
+            let method = KernelExploit.runReportingVerdict()
             DispatchQueue.main.async {
                 self.kernelExploitRunning = false
-                if ok {
-                    self.exploitStatus = .success(method: "kexploit")
-                    if KernelExploit.requiresSandboxEscape {
-                        log("app: kernel exploit success — sandbox access verified")
-                    } else {
-                        log("app: kernel exploit success — kernel access active")
-                    }
+                if let method = method {
+                    self.exploitStatus = .success(method: method)
+                    log("app: \(method) access active")
                 } else {
-                    self.exploitStatus = .failed(method: "kexploit", code: -1)
-                    log("app: kernel exploit failed — relaunch the app before retrying")
+                    self.exploitStatus = .failed(method: backend.displayName, code: -1)
+                    if backend == .worseQuery && !SandboxAccess.hasAppGroup {
+                        log("app: worse_query needs an App Group; re-sign with an App Group entitlement")
+                    } else {
+                        log("app: \(backend.displayName) setup failed — tap retry to run again")
+                    }
                 }
             }
         }

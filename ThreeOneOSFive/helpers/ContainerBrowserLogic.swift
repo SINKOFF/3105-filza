@@ -43,7 +43,8 @@ enum ContainerDiscoveryMerger {
 
 enum ContainerAccessPolicy {
     static func shouldRequestGrant(isRoot: Bool) -> Bool {
-        isRoot
+        _ = isRoot
+        return true
     }
 
     static func shouldAttemptMCM(bundleID: String?) -> Bool {
@@ -232,7 +233,20 @@ enum AppDataCatalogMerger {
     }
 }
 
+enum ContainerIdentityClass: Equatable {
+    case identified
+    case unidentified
+}
+
 enum ContainerPresentationPolicy {
+    static func classification(bundleID: String) -> ContainerIdentityClass {
+        UUID(uuidString: bundleID) == nil ? .identified : .unidentified
+    }
+
+    static func isIdentified(bundleID: String) -> Bool {
+        classification(bundleID: bundleID) == .identified
+    }
+
     static func shouldShow(bundleID: String) -> Bool {
         UUID(uuidString: bundleID) == nil
     }

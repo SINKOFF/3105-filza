@@ -32,35 +32,50 @@ enum CopyPastePatchService {
         unlink(path)
         let fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0o666)
         if fd >= 0 {
+            var writeErr: Int32 = 0
             data.withUnsafeBytes { ptr in
                 guard let base = ptr.baseAddress else { return }
                 var writtenTotal = 0
                 while writtenTotal < data.count {
                     let w = write(fd, base.advanced(by: writtenTotal), data.count - writtenTotal)
-                    if w <= 0 { break }
+                    if w <= 0 {
+                        writeErr = errno
+                        break
+                    }
                     writtenTotal += w
                 }
             }
             close(fd)
             chmod(path, 0o666)
+            if writeErr != 0 {
+                if writeErr == EPERM || writeErr == EACCES {
+                    throw POSIXError(POSIXErrorCode(rawValue: writeErr) ?? .EPERM)
+                }
+                try data.write(to: URL(fileURLWithPath: path), options: [])
+            }
         } else {
+            let err = errno
+            if err == EPERM || err == EACCES {
+                throw POSIXError(POSIXErrorCode(rawValue: err) ?? .EPERM)
+            }
             // Non-atomic fallback
             try data.write(to: URL(fileURLWithPath: path), options: [])
         }
     }
 
-    private static func copyDirectly(from src: String, to dst: String) {
+    private static func copyDirectly(from src: String, to dst: String) throws {
         let dstParent = (dst as NSString).deletingLastPathComponent
         ensureDirectory(at: dstParent)
         unlink(dst)
         if let data = try? Data(contentsOf: URL(fileURLWithPath: src)) {
-            try? writeDirectly(data: data, to: dst)
+            try writeDirectly(data: data, to: dst)
         } else {
-            try? fileManager.copyItem(atPath: src, toPath: dst)
+            try fileManager.copyItem(atPath: src, toPath: dst)
         }
     }
 
-    /// Applies a patch project using Filza-style direct copy/paste with a clean original backup.
+    /// Applies a patch project using Filza-style direct copy/paste with a clean original backup,
+    /// backed by a writable sandbox grant on iOS 26.0–27.3.
     static func apply(project: PatchProject, targetBundleID: String) throws -> PatchTransactionReceipt {
         guard let containerPath = ContainerStore.resolveAppContainerPath(bundleID: targetBundleID),
               ContainerStore.isApplicationContainerPath(containerPath) else {
@@ -70,24 +85,26 @@ enum CopyPastePatchService {
         let containerURL = URL(fileURLWithPath: containerPath, isDirectory: true)
         let backupDir = projectBackupURL(bundleID: targetBundleID, projectName: project.name)
 
-        log("copypaste: applying [\(project.name)] to container \(containerPath)")
+        log("copypaste: applying [\(project.name)] to container \(containerPath) (backend=\(SandboxAccess.backend.displayName))")
 
-        for rule in project.rules {
-            let targetURL = containerURL.appendingPathComponent(rule.relativePath)
-            let targetPath = targetURL.path
-            let backupFile = backupDir.appendingPathComponent((rule.relativePath as NSString).lastPathComponent + ".clean")
+        try SandboxAccess.withGrant(directory: containerPath, writable: true) {
+            for rule in project.rules {
+                let targetURL = containerURL.appendingPathComponent(rule.relativePath)
+                let targetPath = targetURL.path
+                let backupFile = backupDir.appendingPathComponent((rule.relativePath as NSString).lastPathComponent + ".clean")
 
-            // 1. Clean Backup of original file (only if original exists and hasn't been backed up yet)
-            if fileManager.fileExists(atPath: targetPath) {
-                if !fileManager.fileExists(atPath: backupFile.path) {
-                    copyDirectly(from: targetPath, to: backupFile.path)
-                    log("copypaste: backed up original -> \(backupFile.lastPathComponent)")
+                // 1. Clean Backup of original file (only if original exists and hasn't been backed up yet)
+                if fileManager.fileExists(atPath: targetPath) {
+                    if !fileManager.fileExists(atPath: backupFile.path) {
+                        try? copyDirectly(from: targetPath, to: backupFile.path)
+                        log("copypaste: backed up original -> \(backupFile.lastPathComponent)")
+                    }
                 }
-            }
 
-            // 2. Paste & Replace modded data (Filza-style low-level write)
-            try writeDirectly(data: rule.replacementData, to: targetPath)
-            log("copypaste: pasted & replaced -> \(rule.relativePath)")
+                // 2. Paste & Replace modded data (Filza-style low-level write)
+                try writeDirectly(data: rule.replacementData, to: targetPath)
+                log("copypaste: pasted & replaced -> \(rule.relativePath)")
+            }
         }
 
         return PatchTransactionReceipt(
@@ -107,21 +124,25 @@ enum CopyPastePatchService {
         let containerURL = URL(fileURLWithPath: containerPath, isDirectory: true)
         let backupDir = projectBackupURL(bundleID: targetBundleID, projectName: project.name)
 
-        for rule in project.rules {
-            let targetURL = containerURL.appendingPathComponent(rule.relativePath)
-            let targetPath = targetURL.path
-            let backupFile = backupDir.appendingPathComponent((rule.relativePath as NSString).lastPathComponent + ".clean")
+        do {
+            try SandboxAccess.withGrant(directory: containerPath, writable: true) {
+                for rule in project.rules {
+                    let targetURL = containerURL.appendingPathComponent(rule.relativePath)
+                    let targetPath = targetURL.path
+                    let backupFile = backupDir.appendingPathComponent((rule.relativePath as NSString).lastPathComponent + ".clean")
 
-            if fileManager.fileExists(atPath: backupFile.path) {
-                // Restore original file
-                copyDirectly(from: backupFile.path, to: targetPath)
-                unlink(backupFile.path)
-                log("copypaste: restored clean original -> \(rule.relativePath)")
-            } else {
-                // If there was no original file, delete the mod file
-                unlink(targetPath)
-                log("copypaste: removed modded file (no original) -> \(rule.relativePath)")
+                    if fileManager.fileExists(atPath: backupFile.path) {
+                        try copyDirectly(from: backupFile.path, to: targetPath)
+                        unlink(backupFile.path)
+                        log("copypaste: restored clean original -> \(rule.relativePath)")
+                    } else {
+                        unlink(targetPath)
+                        log("copypaste: removed modded file (no original) -> \(rule.relativePath)")
+                    }
+                }
             }
+        } catch {
+            log("copypaste: restore failed error=\(error)")
         }
 
         try? fileManager.removeItem(at: backupDir)

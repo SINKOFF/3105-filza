@@ -6,6 +6,8 @@ struct SettingsView: View {
     @EnvironmentObject private var appState: AppState
 
     @State private var showDeleteKeyAlert: Bool = false
+    @State private var showUnlockSheet: Bool = false
+    @State private var resetCacheStatus: String?
 
     var body: some View {
         CompatNavigationStack {
@@ -61,6 +63,39 @@ struct SettingsView: View {
                 Section("Device") {
                     CompatLabeledContent("Model", value: AppInfo.displayMachineName)
                     CompatLabeledContent("iOS Version", value: "\(AppInfo.osVersion) (\(AppInfo.osBuild))")
+                    CompatLabeledContent(
+                        language.text("settings.access_backend"),
+                        value: SandboxAccess.backend.displayName
+                    )
+                    if SandboxAccess.needsWorseQuery {
+                        CompatLabeledContent(
+                            language.text("settings.app_group"),
+                            value: SandboxAccess.appGroup ?? language.text("settings.app_group_missing")
+                        )
+                        Button {
+                            resetAccessCache()
+                        } label: {
+                            Text(language.text("sandbox.diag.reset_access_cache"))
+                        }
+                        if let resetCacheStatus {
+                            Text(resetCacheStatus)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    if SandboxAccess.backend == .kernel {
+                        Button {
+                            showUnlockSheet = true
+                        } label: {
+                            HStack {
+                                Text(language.text("unlock.title"))
+                                Spacer()
+                                Text(appState.exploitStatus.displayText(language: language))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
                 }
 
                 // ── Supported Versions ───────────────────────────────────────
@@ -71,14 +106,17 @@ struct SettingsView: View {
                         Text(appState.isSupported ? "Supported" : "Not Supported")
                             .foregroundStyle(appState.isSupported ? Color.green : Color.red)
                     }
+                    CompatLabeledContent("iOS 15–16", value: ExploitSupportPolicy.verifiedIOS15_16Range)
                     CompatLabeledContent("iOS 17", value: ExploitSupportPolicy.verifiedIOS17Range)
                     CompatLabeledContent("iOS 18", value: ExploitSupportPolicy.verifiedIOS18Range)
-                    CompatLabeledContent("iOS 26", value: ExploitSupportPolicy.verifiedIOS26Range)
+                    CompatLabeledContent("iOS 26 (bad_query)", value: ExploitSupportPolicy.verifiedIOS26BadQueryRange)
+                    CompatLabeledContent("iOS 26.7 (worse_query)", value: ExploitSupportPolicy.verifiedIOS26WorseQueryRange)
+                    CompatLabeledContent("iOS 27", value: ExploitSupportPolicy.verifiedIOS27Range)
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("iOS 27.0")
+                        Text(ExploitSupportPolicy.verifiedIOS27BuildGatedRange)
                             .font(.body)
-                        ForEach(ExploitSupportPolicy.verifiedIOS27Builds, id: \.build) { version in
-                            Text(versionLabel(version))
+                        ForEach(ExploitSupportPolicy.verifiedIOS27Builds, id: \.self) { build in
+                            Text("Build \(build)")
                                 .font(.caption.monospaced())
                                 .foregroundStyle(.secondary)
                         }
@@ -118,6 +156,26 @@ struct SettingsView: View {
             } message: {
                 Text("Are you sure you want to delete your active license key and log out? You will need to enter your key again.")
             }
+            .sheet(isPresented: $showUnlockSheet) {
+                CompatNavigationStack {
+                    UnlockView()
+                        .environmentObject(appState)
+                }
+            }
+        }
+    }
+
+    private func resetAccessCache() {
+        DispatchQueue.global(qos: .userInitiated).async {
+            let ok = worse_query_reset_access_cache()
+            SandboxAccess.invalidateProbeCache()
+            let probeOK = SandboxAccess.probe()
+            DispatchQueue.main.async {
+                resetCacheStatus = ok && probeOK
+                    ? language.text("sandbox.diag.reset_ok")
+                    : language.text("sandbox.diag.reset_failed")
+                appState.detectSupport()
+            }
         }
     }
 
@@ -126,24 +184,6 @@ struct SettingsView: View {
         Bundle.main.object(forInfoDictionaryKey: "AppReleaseDisplayVersion") as? String
             ?? Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
             ?? "1.0"
-    }
-
-    private func versionLabel(
-        _ version: (beta: Int, publicBeta: Int?, build: String)
-    ) -> String {
-        if let publicBeta = version.publicBeta {
-            return language.text(
-                "settings.developer_public_beta_build",
-                Int64(version.beta),
-                Int64(publicBeta),
-                version.build
-            )
-        }
-        return language.text(
-            "settings.developer_beta_build",
-            Int64(version.beta),
-            version.build
-        )
     }
 
     @ViewBuilder
