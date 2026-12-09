@@ -38,9 +38,9 @@
 "onboarding.versions_footer" = "本设备：iOS %@（%@）";
 "onboarding.beta" = "Beta";
 "onboarding.install_title" = "证书要求";
-"onboarding.install_message" = "3105 需要受支持的签名方式才能访问设备功能。";
-"onboarding.install_ok" = "支持企业证书，包括 eSign 和类似的企业安装方式。";
-"onboarding.install_bad" = "不支持 SideStore、AltStore、3uTools 或 LiveContainer。";
+"onboarding.install_message" = "3105 需要受支持的签名方式。在 iOS 26.7+ 和 27.x (worse_query) 上，必须具备 App Group 权限。";
+"onboarding.install_ok" = "iOS 26.7+ / 27.x：使用启用了 App Groups 的签名方式（AltStore、SideStore、Sideloadly，或带 App Groups 的 GBox / ESign / 付费证书）。";
+"onboarding.install_bad" = "去除 App Groups 的企业/通配符证书在 iOS 26.7+ / 27.x 上会失败（但仍可在 iOS 17–26.6.1 上使用）。";
 "onboarding.install_jailbreak" = "在 iOS 17 至 iOS 18.7.1 上，如果设备已越狱，3105 将无法运行。";
 "onboarding.install_footer" = "继续前，请在未越狱的设备上使用受支持的证书。";
 
@@ -57,20 +57,20 @@
 "dashboard.device_name" = "设备名称";
 "dashboard.hardware_model" = "硬件型号";
 "dashboard.access_footer" = "只有成功以读写模式打开系统文件后，才会报告权限获取成功。";
-"dashboard.unsupported_footer" = "iOS %@（%@）不在已验证范围内。支持：iOS 17.0–17.7.x、iOS 18.0–18.7.1、iOS 26.0–26.6.1、iOS 27.0 开发者 Beta 1–4 和公开 Beta 1–2。";
+"dashboard.unsupported_footer" = "iOS %@（%@）不在已验证范围内。支持：iOS 15–16 (TrollStore)、iOS 17.0–17.7.x、iOS 18.0–18.7.1、iOS 26.0–26.7.2、iOS 27.0–27.2 及 iOS 27.3 beta 1。";
 "dashboard.app_browser" = "应用数据浏览器";
 "dashboard.browser" = "文件浏览器";
 "dashboard.open_browser" = "打开文件浏览器";
 "dashboard.browser_footer" = "浏览并读取此设备上所有应用和系统容器中的数据。";
 "dashboard.device_actions_warning" = "重新启动设备前，请先保存尚未应用的更改。";
 "dashboard.unsupported_device" = "不支持的设备";
-"dashboard.unsupported_message" = "暂不支持 iOS %@。\n\n当前支持：\n• iOS 17.0–17.7.x\n• iOS 18.0–18.7.1\n• iOS 26.0–26.6.1\n• iOS 27.0 开发者 Beta 1–4\n• iOS 27.0 公开 Beta 1–2";
+"dashboard.unsupported_message" = "暂不支持 iOS %@。\n\n当前支持：\n• iOS 15–16 (TrollStore)\n• iOS 17.0–17.7.x\n• iOS 18.0–18.7.1\n• iOS 26.0–26.6.1 (bad_query)\n• iOS 26.7–26.7.2 (worse_query)\n• iOS 27.0–27.2 (worse_query)\n• iOS 27.3 beta 1 (24C5037i)";
 "dashboard.installation" = "应用安装";
 "dashboard.kernel_status" = "内核状态";
 "dashboard.kernel_running" = "正在激活…";
 "dashboard.kernel_active" = "已激活";
 "dashboard.kernel_inactive" = "未激活";
-"dashboard.enterprise_signing" = "3105 仅在使用企业证书签名时运行。不支持 SideStore、AltStore、3uTools 或 LiveContainer。";
+"dashboard.enterprise_signing" = "iOS 26.7+ / 27.x 需要包含 App Group 的签名（带 App Groups 的 GBox / ESign、AltStore、SideStore 或 Sideloadly）。";
 "dashboard.features" = "功能";
 "dashboard.features_footer" = "开启清理或壁纸后，该功能才会显示在应用导航中。";
 "tab.home" = "主页";
@@ -228,7 +228,7 @@
 "settings.beta_build" = "Beta %lld · %@";
 "settings.developer_beta_build" = "开发者 Beta %lld · %@";
 "settings.developer_public_beta_build" = "开发者 Beta %lld / 公开 Beta %lld · %@";
-"settings.supported_range_summary" = "已验证：iOS 17.0–17.7.x、iOS 18.0–18.7.1、iOS 26.0–26.6.1、iOS 27.0 开发者 Beta 1–4 和公开 Beta 1–2。";
+"settings.supported_range_summary" = "已验证：iOS 15–16 (TrollStore)、iOS 17.0–17.7.x、iOS 18.0–18.7.1、iOS 26.0–26.6.1 (bad_query)、iOS 26.7–26.7.2、iOS 27.0–27.2 及 iOS 27.3 beta 1 (worse_query)。";
 
 "kernel.section_title" = "内核漏洞利用";
 "kernel.run_exploit" = "运行内核漏洞利用";

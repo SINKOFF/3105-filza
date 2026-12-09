@@ -38,9 +38,9 @@
 "onboarding.versions_footer" = "This device: iOS %@ (%@)";
 "onboarding.beta" = "Beta";
 "onboarding.install_title" = "Certificate requirements";
-"onboarding.install_message" = "3105 requires a supported signing method to access device features.";
-"onboarding.install_ok" = "Works with enterprise certificates, including eSign and similar enterprise installs.";
-"onboarding.install_bad" = "Does not work with SideStore, AltStore, 3uTools or LiveContainer.";
+"onboarding.install_message" = "3105 requires a supported signing method. On iOS 26.7+ and 27.x (worse_query), an App Group entitlement is required.";
+"onboarding.install_ok" = "iOS 26.7+ / 27.x: sign with App Groups enabled (AltStore, SideStore, Sideloadly, or GBox / ESign / paid cert with an explicit App ID & App Groups).";
+"onboarding.install_bad" = "Enterprise / wildcard certificates without App Groups fail on iOS 26.7+ / 27.x (though they work on iOS 17–26.6.1).";
 "onboarding.install_jailbreak" = "On iOS 17 through iOS 18.7.1, 3105 will not work if the device is jailbroken.";
 "onboarding.install_footer" = "Use a supported certificate on a non-jailbroken device before continuing.";
 
@@ -57,20 +57,20 @@
 "dashboard.device_name" = "Device name";
 "dashboard.hardware_model" = "Hardware model";
 "dashboard.access_footer" = "Access is reported as successful only after the system file opens for reading and writing.";
-"dashboard.unsupported_footer" = "iOS %@ (%@) is outside the verified range. Supported: iOS 17.0–17.7.x, iOS 18.0–18.7.1, iOS 26.0–26.6.1, iOS 27.0 Developer Beta 1–4 and Public Beta 1–2.";
+"dashboard.unsupported_footer" = "iOS %@ (%@) is outside the verified range. Supported: iOS 15–16 (TrollStore), iOS 17.0–17.7.x, iOS 18.0–18.7.1, iOS 26.0–26.7.2, iOS 27.0–27.2, and iOS 27.3 beta 1.";
 "dashboard.app_browser" = "App Data Browser";
 "dashboard.browser" = "File Browser";
 "dashboard.open_browser" = "Open File Browser";
 "dashboard.browser_footer" = "Browse and read data from every app and system container on this device.";
 "dashboard.device_actions_warning" = "Save pending changes before restarting the device.";
 "dashboard.unsupported_device" = "Unsupported Device";
-"dashboard.unsupported_message" = "iOS %@ is not yet supported.\n\nCurrently supported:\n• iOS 17.0–17.7.x\n• iOS 18.0–18.7.1\n• iOS 26.0–26.6.1\n• iOS 27.0 Developer Beta 1–4\n• iOS 27.0 Public Beta 1–2";
+"dashboard.unsupported_message" = "iOS %@ is not yet supported.\n\nCurrently supported:\n• iOS 15–16 (TrollStore)\n• iOS 17.0–17.7.x\n• iOS 18.0–18.7.1\n• iOS 26.0–26.6.1 (bad_query)\n• iOS 26.7–26.7.2 (worse_query)\n• iOS 27.0–27.2 (worse_query)\n• iOS 27.3 beta 1 (24C5037i)";
 "dashboard.installation" = "Installation";
 "dashboard.kernel_status" = "Kernel status";
 "dashboard.kernel_running" = "Activating…";
 "dashboard.kernel_active" = "Active";
 "dashboard.kernel_inactive" = "Inactive";
-"dashboard.enterprise_signing" = "3105 only works when signed with an enterprise certificate. SideStore, AltStore, 3uTools and LiveContainer are not supported.";
+"dashboard.enterprise_signing" = "iOS 26.7+ / 27.x requires an App Group signature (GBox / ESign with App Groups, AltStore, SideStore, or Sideloadly).";
 "dashboard.features" = "Features";
 "dashboard.features_footer" = "Turn on Cleaner or Wallpapers to show it in the app navigation.";
 "tab.home" = "Home";
@@ -228,7 +228,7 @@
 "settings.beta_build" = "Beta %lld · %@";
 "settings.developer_beta_build" = "Developer Beta %lld · %@";
 "settings.developer_public_beta_build" = "Developer Beta %lld / Public Beta %lld · %@";
-"settings.supported_range_summary" = "Verified: iOS 17.0–17.7.x, iOS 18.0–18.7.1, iOS 26.0–26.6.1, iOS 27.0 Developer Beta 1–4 and Public Beta 1–2.";
+"settings.supported_range_summary" = "Verified: iOS 15–16 (TrollStore), iOS 17.0–17.7.x, iOS 18.0–18.7.1, iOS 26.0–26.6.1 (bad_query), iOS 26.7–26.7.2, iOS 27.0–27.2, and iOS 27.3 beta 1 (worse_query).";
 
 "kernel.section_title" = "Kernel Exploit";
 "kernel.run_exploit" = "Run Kernel Exploit";

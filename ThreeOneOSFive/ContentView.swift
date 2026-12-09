@@ -288,6 +288,30 @@ private struct DashboardView: View {
                 Text(language.text(appState.isSupported ? "settings.supported" : "settings.unsupported"))
                 .foregroundStyle(appState.isSupported ? Color.green : Color.red)
             }
+            CompatLabeledContent(language.text("settings.access_backend")) {
+                Text(SandboxAccess.backend.displayName)
+                    .font(.body.monospaced())
+            }
+
+            if SandboxAccess.needsWorseQuery {
+                CompatLabeledContent(language.text("settings.app_group")) {
+                    Text(SandboxAccess.appGroup ?? language.text("settings.app_group_missing"))
+                        .font(.caption.monospaced())
+                        .foregroundStyle(SandboxAccess.hasAppGroup ? Color.green : Color.red)
+                        .multilineTextAlignment(.trailing)
+                }
+                CompatLabeledContent(language.text("settings.exploit_status")) {
+                    Text(appState.exploitStatus.displayText(language: language))
+                        .font(.caption)
+                        .foregroundStyle(appState.exploitStatus.isSuccess ? Color.green : Color.red)
+                }
+            }
+
+            if let unsupportedMessage = appState.unsupportedMessage {
+                Text(unsupportedMessage)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            }
 
             if appState.kernelExploitApplicable && AppInfo.versionTuple.major < 26 {
                 HStack {
@@ -309,7 +333,11 @@ private struct DashboardView: View {
         } header: {
             Text(language.text("common.device"))
         } footer: {
-            Text(language.text("settings.supported_range_summary"))
+            if appState.isSupported {
+                Text(language.text("settings.supported_range_summary"))
+            } else {
+                Text(language.text("dashboard.unsupported_footer", AppInfo.osVersion, AppInfo.osBuild))
+            }
         }
     }
 }

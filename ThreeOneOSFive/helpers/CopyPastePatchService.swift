@@ -74,12 +74,98 @@ enum CopyPastePatchService {
         }
     }
 
+    private struct DiagnosticFailure: LocalizedError {
+        let message: String
+        var errorDescription: String? { message }
+    }
+
+    private static func localizedSandboxMessage(for key: String) -> String {
+        let translated = NSLocalizedString(key, comment: "")
+        return translated == key ? key : translated
+    }
+
+    private static func diagnoseUnavailableTarget(bundleID: String) -> Error {
+        let v = AppInfo.versionTuple
+        let backend = SandboxAccess.backend
+        let osInfo = "iOS \(AppInfo.osVersion) (\(AppInfo.osBuild)) · backend=\(backend.displayName)"
+
+        let supported = ExploitSupportPolicy.isSupported(
+            major: v.major,
+            minor: v.minor,
+            patch: v.patch,
+            build: AppInfo.osBuild,
+            isA10: DeviceCPU.isA10,
+            hasNoSandbox: SandboxAccess.hasNoSandboxEntitlement
+        )
+        if !supported {
+            if let reason = RejectionReason.make(
+                major: v.major,
+                minor: v.minor,
+                patch: v.patch,
+                build: AppInfo.osBuild,
+                osVersion: "iOS \(AppInfo.osVersion) (\(AppInfo.osBuild))",
+                isA10: DeviceCPU.isA10,
+                hasNoSandbox: SandboxAccess.hasNoSandboxEntitlement
+            ) {
+                let template = localizedSandboxMessage(for: reason.key)
+                let formatted = reason.arguments.isEmpty
+                    ? template
+                    : String(format: template, arguments: reason.arguments)
+                return DiagnosticFailure(message: "\(formatted)\n[\(osInfo)]")
+            }
+            return DiagnosticFailure(message: "Unsupported \(osInfo).")
+        }
+
+        if backend == .worseQuery && !SandboxAccess.hasAppGroup {
+            return DiagnosticFailure(
+                message: "Missing App Group entitlement (com.apple.security.application-groups). worse_query cannot access \(bundleID) without an App Group. Re-sign with App Groups enabled (GBox / ESign explicit App ID, AltStore, SideStore, or Sideloadly).\n[\(osInfo)]"
+            )
+        }
+
+        if backend == .kernel && !KernelExploit.hasKernelSandboxAccess() {
+            return DiagnosticFailure(
+                message: "Kernel exploit is not active yet. Open Home / Settings → Unlock and run the kernel exploit first.\n[\(osInfo)]"
+            )
+        }
+
+        let probeOK = SandboxAccess.probe()
+        let lastGrant = SandboxDiagnostics.lastGrant
+        let lastGrantText: String
+        if let lastGrant {
+            if lastGrant.code >= 0 {
+                lastGrantText = "grant=ok(\(lastGrant.code))"
+            } else {
+                let reason = localizedSandboxMessage(for: GrantRetry.failureKey(for: lastGrant.code))
+                lastGrantText = "grant=\(lastGrant.code) (\(reason))"
+            }
+        } else {
+            lastGrantText = "grant=none"
+        }
+
+        let appInfo = appInfoForBundleID(bundleID) as? [String: Any] ?? [:]
+        let appInstalled = (appInfo["found"] as? Bool) == true
+        let lsLayout = ContainerStore.launchServicesSnapshot()?.layoutLabel ?? "none"
+        let appGroup = SandboxAccess.appGroup ?? (SandboxAccess.hasNoSandboxEntitlement ? "no-sandbox" : "none")
+
+        if !probeOK {
+            return DiagnosticFailure(
+                message: "Sandbox escape probe failed for \(bundleID). \(lastGrantText). Try Settings → Reset Access Cache or re-sign with App Groups.\n[\(osInfo) · appGroup=\(appGroup)]"
+            )
+        }
+
+        return DiagnosticFailure(
+            message: "Container not found for \(bundleID) (installed=\(appInstalled ? "YES" : "NO"), lsLayout=\(lsLayout), \(lastGrantText)). If you use Free Fire MAX, switch to FF Max.\n[\(osInfo) · appGroup=\(appGroup)]"
+        )
+    }
+
     /// Applies a patch project using Filza-style direct copy/paste with a clean original backup,
     /// backed by a writable sandbox grant on iOS 26.0–27.3.
     static func apply(project: PatchProject, targetBundleID: String) throws -> PatchTransactionReceipt {
         guard let containerPath = ContainerStore.resolveAppContainerPath(bundleID: targetBundleID),
               ContainerStore.isApplicationContainerPath(containerPath) else {
-            throw PatchPackageError.targetAppUnavailable(targetBundleID)
+            let diagnostic = diagnoseUnavailableTarget(bundleID: targetBundleID)
+            log("copypaste: resolve failed for \(targetBundleID) — \(diagnostic.localizedDescription)")
+            throw diagnostic
         }
 
         let containerURL = URL(fileURLWithPath: containerPath, isDirectory: true)
@@ -87,24 +173,31 @@ enum CopyPastePatchService {
 
         log("copypaste: applying [\(project.name)] to container \(containerPath) (backend=\(SandboxAccess.backend.displayName))")
 
-        try SandboxAccess.withGrant(directory: containerPath, writable: true) {
-            for rule in project.rules {
-                let targetURL = containerURL.appendingPathComponent(rule.relativePath)
-                let targetPath = targetURL.path
-                let backupFile = backupDir.appendingPathComponent((rule.relativePath as NSString).lastPathComponent + ".clean")
+        do {
+            try SandboxAccess.withGrant(directory: containerPath, writable: true) {
+                for rule in project.rules {
+                    let targetURL = containerURL.appendingPathComponent(rule.relativePath)
+                    let targetPath = targetURL.path
+                    let backupFile = backupDir.appendingPathComponent((rule.relativePath as NSString).lastPathComponent + ".clean")
 
-                // 1. Clean Backup of original file (only if original exists and hasn't been backed up yet)
-                if fileManager.fileExists(atPath: targetPath) {
-                    if !fileManager.fileExists(atPath: backupFile.path) {
-                        try? copyDirectly(from: targetPath, to: backupFile.path)
-                        log("copypaste: backed up original -> \(backupFile.lastPathComponent)")
+                    // 1. Clean Backup of original file (only if original exists and hasn't been backed up yet)
+                    if fileManager.fileExists(atPath: targetPath) {
+                        if !fileManager.fileExists(atPath: backupFile.path) {
+                            try? copyDirectly(from: targetPath, to: backupFile.path)
+                            log("copypaste: backed up original -> \(backupFile.lastPathComponent)")
+                        }
                     }
-                }
 
-                // 2. Paste & Replace modded data (Filza-style low-level write)
-                try writeDirectly(data: rule.replacementData, to: targetPath)
-                log("copypaste: pasted & replaced -> \(rule.relativePath)")
+                    // 2. Paste & Replace modded data (Filza-style low-level write)
+                    try writeDirectly(data: rule.replacementData, to: targetPath)
+                    log("copypaste: pasted & replaced -> \(rule.relativePath)")
+                }
             }
+        } catch let grantError as GrantFailure {
+            let reason = localizedSandboxMessage(for: grantError.errorDescription ?? "sandbox.error.unknown")
+            let detailed = "\(reason)\n[\(grantError.diagnosticSummary)]"
+            log("copypaste: grant failure — \(detailed)")
+            throw DiagnosticFailure(message: detailed)
         }
 
         return PatchTransactionReceipt(

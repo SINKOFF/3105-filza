@@ -8,6 +8,7 @@ struct SettingsView: View {
     @State private var showDeleteKeyAlert: Bool = false
     @State private var showUnlockSheet: Bool = false
     @State private var resetCacheStatus: String?
+    @State private var copiedDiagnostics: Bool = false
 
     var body: some View {
         CompatNavigationStack {
@@ -81,6 +82,19 @@ struct SettingsView: View {
                             Text(resetCacheStatus)
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
+                        }
+                    }
+                    Button {
+                        copyDiagnosticsReport()
+                    } label: {
+                        HStack {
+                            Text("Copy Sandbox Diagnostics")
+                            Spacer()
+                            if copiedDiagnostics {
+                                Text("Copied")
+                                    .font(.caption)
+                                    .foregroundStyle(.green)
+                            }
                         }
                     }
                     if SandboxAccess.backend == .kernel {
@@ -175,6 +189,21 @@ struct SettingsView: View {
                     ? language.text("sandbox.diag.reset_ok")
                     : language.text("sandbox.diag.reset_failed")
                 appState.detectSupport()
+            }
+        }
+    }
+
+    private func copyDiagnosticsReport() {
+        DispatchQueue.global(qos: .userInitiated).async {
+            let probeOK = SandboxAccess.probe()
+            let lsLayout = ContainerStore.launchServicesSnapshot()?.layoutLabel
+            let report = SandboxDiagnostics.exportText(probeResult: probeOK, lsLayoutHit: lsLayout)
+            DispatchQueue.main.async {
+                UIPasteboard.general.string = report
+                copiedDiagnostics = true
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                    copiedDiagnostics = false
+                }
             }
         }
     }

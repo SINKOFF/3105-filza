@@ -38,9 +38,9 @@
 "onboarding.versions_footer" = "Thiết bị này: iOS %@ (%@)";
 "onboarding.beta" = "Beta";
 "onboarding.install_title" = "Yêu cầu chứng chỉ";
-"onboarding.install_message" = "3105 cần phương thức ký được hỗ trợ để truy cập các tính năng của thiết bị.";
-"onboarding.install_ok" = "Hoạt động với chứng chỉ doanh nghiệp, bao gồm eSign và các bản cài enterprise tương tự.";
-"onboarding.install_bad" = "Không hoạt động với SideStore, AltStore, 3uTools hoặc LiveContainer.";
+"onboarding.install_message" = "3105 cần phương thức ký được hỗ trợ. Trên iOS 26.7+ và 27.x (worse_query), bắt buộc phải có quyền App Group.";
+"onboarding.install_ok" = "iOS 26.7+ / 27.x: ký có bật App Groups (AltStore, SideStore, Sideloadly, hoặc GBox / ESign / chứng chỉ trả phí với App ID có App Groups).";
+"onboarding.install_bad" = "Chứng chỉ doanh nghiệp / wildcard bỏ App Groups sẽ lỗi trên iOS 26.7+ / 27.x (nhưng vẫn chạy trên iOS 17–26.6.1).";
 "onboarding.install_jailbreak" = "Trên iOS 17 đến iOS 18.7.1, 3105 sẽ không hoạt động nếu thiết bị đã jailbreak.";
 "onboarding.install_footer" = "Hãy dùng chứng chỉ được hỗ trợ trên thiết bị chưa jailbreak trước khi tiếp tục.";
 
@@ -57,20 +57,20 @@
 "dashboard.device_name" = "Tên thiết bị";
 "dashboard.hardware_model" = "Model phần cứng";
 "dashboard.access_footer" = "App chỉ báo thành công sau khi tệp hệ thống thực sự mở được ở chế độ đọc và ghi.";
-"dashboard.unsupported_footer" = "iOS %@ (%@) nằm ngoài phạm vi đã xác minh. Hỗ trợ: iOS 17.0–17.7.x, iOS 18.0–18.7.1, iOS 26.0–26.6.1, iOS 27.0 Developer Beta 1–4 và Public Beta 1–2.";
+"dashboard.unsupported_footer" = "iOS %@ (%@) nằm ngoài phạm vi đã xác minh. Hỗ trợ: iOS 15–16 (TrollStore), iOS 17.0–17.7.x, iOS 18.0–18.7.1, iOS 26.0–26.7.2, iOS 27.0–27.2 và iOS 27.3 beta 1.";
 "dashboard.app_browser" = "Duyệt dữ liệu ứng dụng";
 "dashboard.browser" = "Trình duyệt file";
 "dashboard.open_browser" = "Mở trình duyệt file";
 "dashboard.browser_footer" = "Duyệt và đọc dữ liệu từ mọi ứng dụng và system container trên thiết bị.";
 "dashboard.device_actions_warning" = "Hãy lưu thay đổi trước khi khởi động lại thiết bị.";
 "dashboard.unsupported_device" = "Thiết bị không được hỗ trợ";
-"dashboard.unsupported_message" = "iOS %@ chưa được hỗ trợ.\n\nCác phiên bản hiện được hỗ trợ:\n• iOS 17.0–17.7.x\n• iOS 18.0–18.7.1\n• iOS 26.0–26.6.1\n• iOS 27.0 Developer Beta 1–4\n• iOS 27.0 Public Beta 1–2";
+"dashboard.unsupported_message" = "iOS %@ chưa được hỗ trợ.\n\nCác phiên bản hiện được hỗ trợ:\n• iOS 15–16 (TrollStore)\n• iOS 17.0–17.7.x\n• iOS 18.0–18.7.1\n• iOS 26.0–26.6.1 (bad_query)\n• iOS 26.7–26.7.2 (worse_query)\n• iOS 27.0–27.2 (worse_query)\n• iOS 27.3 beta 1 (24C5037i)";
 "dashboard.installation" = "Cài đặt ứng dụng";
 "dashboard.kernel_status" = "Trạng thái kernel";
 "dashboard.kernel_running" = "Đang kích hoạt…";
 "dashboard.kernel_active" = "Đã hoạt động";
 "dashboard.kernel_inactive" = "Chưa hoạt động";
-"dashboard.enterprise_signing" = "3105 chỉ hoạt động khi được ký bằng chứng chỉ doanh nghiệp. Không hỗ trợ SideStore, AltStore, 3uTools hoặc LiveContainer.";
+"dashboard.enterprise_signing" = "iOS 26.7+ / 27.x yêu cầu chữ ký có App Group (GBox / ESign có App Groups, AltStore, SideStore hoặc Sideloadly).";
 "dashboard.features" = "Tính năng";
 "dashboard.features_footer" = "Bật Dọn dẹp hoặc Hình nền để hiển thị tính năng đó trong thanh điều hướng.";
 "tab.home" = "Trang chủ";
@@ -228,7 +228,7 @@
 "settings.beta_build" = "Beta %lld · %@";
 "settings.developer_beta_build" = "Developer Beta %lld · %@";
 "settings.developer_public_beta_build" = "Developer Beta %lld / Public Beta %lld · %@";
-"settings.supported_range_summary" = "Đã xác minh: iOS 17.0–17.7.x, iOS 18.0–18.7.1, iOS 26.0–26.6.1, iOS 27.0 Developer Beta 1–4 và Public Beta 1–2.";
+"settings.supported_range_summary" = "Đã xác minh: iOS 15–16 (TrollStore), iOS 17.0–17.7.x, iOS 18.0–18.7.1, iOS 26.0–26.6.1 (bad_query), iOS 26.7–26.7.2, iOS 27.0–27.2 và iOS 27.3 beta 1 (worse_query).";
 
 "kernel.section_title" = "Kernel Exploit";
 "kernel.run_exploit" = "Chạy Kernel Exploit";
