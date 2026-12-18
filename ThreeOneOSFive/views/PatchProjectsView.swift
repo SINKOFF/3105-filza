@@ -42,8 +42,9 @@ struct PatchProjectsView: View {
 
     // Aimbot items configuration
     private let aimbotList: [(id: String, title: String, patchProjectName: String, isRisk: Bool)] = [
-        ("body100", "AIM BODY 100%", "AIM BODY 100%", false),
-        ("neck",    "AIM NECK",      "AIM NECK",      false)
+        ("body80", "AIM BODY 80%", "AIM BODY 80%", false),
+        ("drag",   "AIM DRAG",     "AIM DRAG",     false),
+        ("neck",   "AIM NECK",     "AIM NECK",     false)
     ]
     // ESP / 3D items configuration
     private let esp3DList: [(id: String, title: String, patchProjectName: String, color: Color)] = [
@@ -681,7 +682,7 @@ struct PatchProjectsView: View {
 
         Task.detached(priority: .userInitiated) {
             var allProjects = await MainActor.run { store.items.compactMap { $0.project } }
-            let preloadedNames = ["AIM BODY 100%", "AIM NECK", "Character Hologram Blue"]
+            let preloadedNames = ["AIM BODY 80%", "AIM DRAG", "AIM NECK", "Character Hologram Blue"]
             for name in preloadedNames {
                 if !allProjects.contains(where: { $0.name == name }),
                    let p = PreloadedAssetsService.project(named: name) {
